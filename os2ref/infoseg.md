@@ -851,12 +851,72 @@ a 32-bit `DosQuerySysState` dump of every process's screen group. Both probes
 and their verbatim captures are retained project-side (see `README.md`,
 "Where a capture lives, and why its path is not here").
 
-### The InfoSeg selectors are `0xDFF4` and `0xDFFC`
+### The InfoSeg selectors are `0xDDFC` (GIS) and `0xDE04` (LIS), and only the GIS is read-only
 
-`DosGetInfoSeg` returned `selGlobal=DFF4 selLocal=DFFC`. Both are GDT
-selectors. Note the LIS is **`0xDFFC`, not `0xDFFF`** - worth stating because
-`0xDFFF` is the documented **TLMA** selector, a *different* selector, and they
-are adjacent rather than the same one with the TLMA at an offset inside it.
+Measured `[OBS]` on Warp Server for e-business (SMP kernel 14.104a, 2 CPUs) by a 16-bit program that calls
+`DosGetInfoSeg`, then reads each selector's access byte with `LAR` and its limit with `LSL`:
+
+| | selector | `LAR` access byte | `LSL` limit |
+|---|---|---|---|
+| GIS | `0xDDFC` | `F1`: present, DPL 3, data, **read-only** (bit 0 is the accessed flag) | `0x0071` |
+| LIS | `0xDE04` | `F3`: present, DPL 3, data, **read/write** | `0x00AB` |
+
+- The values are constants in the kernel `[OBS-RE]`: its ring-3 `DosGetInfoSeg` worker loads
+  `AX = 0xDDFC`, `BX = 0xDE04` and returns them (AX is the GIS, BX the LIS). The same two values are the
+  ring-3 halves of the value imports `DOSCALLS.217` (GIS) and `DOSCALLS.216` (LIS).
+- Both are **LDT** selectors (TI = 1) with RPL 0: tiles `0x1BBF` and `0x1BC0`, which are linear `0x1BBF0000`
+  (the GIS page) and `0x1BC00000` (the LIS page).
+- **The trap:** reading an infoseg selector's low bits as a GDT selector or as RPL 3. They are neither.
+- **The trap:** assuming both infosegs are read-only to applications. The GIS is: its shared-arena page is
+  allocated without write permission, and the kernel repairs it from its master copy if a write gets
+  through. The LIS is not: its user page is allocated user-writable `[OBS-RE]`, kernel object flags
+  `0x94401096` for the LIS against `0x94401014` for the GIS.
+- The LIS limit `0xAB` is longer than the 44-byte SMP structure. Why is not established.
+- Drivers get different selectors: the GIS master copy and a per-CPU LIS GDT selector (`0x1548`, access
+  `0xF2`, read/write) `[OBS-RE]`.
+
+### A thread's write to its own LIS lasts until it is switched out  `[OBS]`
+
+PM writes its LIS: `ValidAtomName` (PMMERGE) sets bit 0 of the byte at `LIS+0x24` (`LIS_pTIB`) around a
+guarded probe, and clears it afterwards `[OBS-RE]`. The kernel does not forbid this. At each switch-in it
+copies the process's LIS image into the page and re-stamps the thread's own TID, priority, `LIS_pTIB` and
+`LIS_pPIB` `[OBS-RE]`, and that copy is what undoes a thread's write.
+
+Measured on the same system by a 32-bit program. It finds the LIS as the 64 KB tile holding a
+`DosAllocThreadLocalMemory` allocation, checks `+6` and `+0x24` against its own TID and TIB, then sets
+bit 0 of `LIS+0x24` and reads it back after a given call:
+
+| between the set and the read-back | bit still set |
+|---|---|
+| nothing | 10000 of 10000 |
+| `DosQuerySysInfo` (a kernel call that does not block) | 10000 of 10000 |
+| `DosSleep(0)` | 10000 of 10000 (9999 in a second run) |
+| `DosSleep(100)` | 5 of 50 (17 of 50 in a second run) |
+| a second thread of the process reading its own `LIS+0x24` for 2 s while the first holds the bit | never seen: 0 of about 10^9 reads |
+
+- The bit is per thread and short-lived. It survives anything that does not switch the thread out,
+  and a real sleep usually loses it. When it survives a sleep, the inferred reason `[INF]` is that no
+  other thread ran on that processor in between.
+- The 16-bit selector behaves the same: a set and clear of the same bit through `0xDE04` succeeds.
+- **The trap:** an emulator, or anything else that serves the LIS, treating the LIS fields as read-only.
+  It breaks PM's atom validation. Treating a write as permanent is also wrong: other threads never see
+  it, and it does not outlive a switch.
+- **The tell:** PM atom calls failing or faulting under an environment that served every LIS read
+  correctly.
+
+### The TLMA lives in the LIS's own page  `[OBS]`
+
+`DosAllocThreadLocalMemory` returned addresses just past the 44-byte SMP LIS in the same page
+(`0x1BC00034`, `0x1BC00038` on the system above, with PM's own allocations before them). So on this
+kernel the TLMA starts at `LIS+0x2C` in tile `0x1BC0`. The *OS/2 Debugging Handbook*, a Warp-3-era book,
+places it at `dfff:0024` (`0x1BFF0000`); `process-thread.md` "Thread Local Memory Area" has that account.
+**The trap:** hard-coding `0x1BFF002C` or the `0xDFFF` tile. Take the address `DosAllocThreadLocalMemory`
+returns.
+
+Measured per-thread contents: four threads share one allocated DWORD. Each writes its own value once
+and then re-reads it in a loop, with `DosQuerySysInfo`, `DosSleep(0)` and `DosSleep(1)` between reads,
+rewriting it only every 1000 reads. Each read only its own value: 0 wrong reads in about 94,000 per
+thread.
 
 ### `sgCurrent` / `LIS_CurScrnGrp` is the process's OWN session id - PM sessions do NOT share one
 

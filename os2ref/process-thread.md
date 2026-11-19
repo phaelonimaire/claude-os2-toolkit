@@ -992,7 +992,7 @@ Consequences that follow directly, and matter to anyone reimplementing this:
 | item | location | size | note |
 |---|---|---|---|
 | `TCBTLMA` | TCB `+0x74` (`+0x78` after Warp 3 FixPak 7) | `0x80` (128 bytes) | the saved per-thread copy; matches the 32 DWORDs above |
-| TLMA itself | LDT descriptor `dfff`, immediately after the LIS - **`dfff:0024` on UNI, `dfff:002C` on SMP** (see below) | - | tiled selector `0xDFFF` -> flat `0x1BFF0000` |
+| TLMA itself | LDT descriptor `dfff`, immediately after the LIS - **`dfff:0024` on UNI, `dfff:002C` on SMP** (see below) | - | tiled selector `0xDFFF` -> flat `0x1BFF0000` on the Handbook's kernel. On the WSeB 14.104a SMP kernel the LIS page, and the TLMA after it at `+0x2C`, is tile `0x1BC0` -> flat `0x1BC00000` [OBS] (`infoseg.md`, "The TLMA lives in the LIS's own page") |
 | `ptda_TLMA` | PTDA | 4 | "in use flag and dword copy" |
 | `ptda_TLMABM` | PTDA | 4 | allocation bitmap |
 | `ptda_TLMASizeMap` | PTDA | `0x20` | per-allocation size map |
