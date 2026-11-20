@@ -626,6 +626,15 @@ bitmap [OBS-RE]. **Unread received data is dropped and the close sends FIN, not 
 [OBS]. A closed TCP socket stays in SIOSTATSO with socket number 0 while its PCB lives (TIME_WAIT)
 [OBS].
 
+**A close by another holder** [OBS: one socket, two processes, loopback]: a call another process has
+in flight on the socket (a blocked `recv`) returns **-1, EINTR (10004)** at the moment the close
+begins - `soclose` wakes it and waits for it to drain; that holder's later calls (`send`, `recv`,
+`soclose`) answer **ENOTSOCK (38)**, and the number is not handed straight back (next-fit). The peer
+sees FIN, or RST with SO_LINGER {1, 0}.
+
+**FIN, then data, then RST** [OBS]: after the peer's close has delivered FIN (`recv` = 0), a byte
+sent towards the closed socket draws an RST, and **the next `recv` answers -1, ECONNRESET (10054)**.
+
 ### 9.4 so_cancel
 
 CANCEL (6Eh) on a valid socket wakes threads blocked on it; on a number already closed it answers
@@ -716,6 +725,25 @@ Order [OBS-RE]:
 | 76 | SIOCGIFBOUND | `struct bndreq {short bindings; short bound;}` [DOC-IBM `H/SYS/ioctlos2.h:26`]; always 0 (section 14.1) |
 | 77 | SIOCSIFRUNNINGBLK | the interface type must be 1 with no parent, else EOPNOTSUPP |
 | 150/151, 200-202 | extended flags, backup interfaces | |
+| 156 | SIOCARP | the int is an IPv4 address in network order; sends one broadcast ARP request for it, **sender = the address of the interface whose subnet holds it, else 0.0.0.0**; **rc 0 always**, nothing written back (the answer arrives in the ARP table) [OBS] |
+
+**Measured details of the address setters** [OBS, a lan0-only clone, the sequence DHCPCD drives]:
+- **SIOCSIFADDR 0.0.0.0** leaves the interface with address 0.0.0.0, **still UP** (flags stay 8843h),
+  its netmask unchanged; its broadcast is recomputed (0.0.0.255, returned with `sa_len` 0) until
+  SIOCSIFBRDADDR sets one (then `sa_len` 16); the interface route becomes `0 / mask`; **the default
+  route survives**.
+- **SIOCSIFADDR of a real address on a DOWN interface brings it UP** (8842h -> 8843h) and restores its
+  subnet route.
+- A stack-computed broadcast address comes back with `sa_len` 0, an explicitly set one with 16; a
+  netmask comes back with the BSD trimmed length (**`sa_len` 7 for 255.255.255.0**).
+- A DHCP-configured lan0 reads flags **8843h** (UP and RUNNING among them).
+- **SIOCSIFRUNNINGBLK** (77) answers **EOPNOTSUPP (45) at once on lan0 and lo**, ENXIO for an unknown
+  name (token ring only, as `tcppr` says); DHCPCD's adapter-change thread ends on the error.
+- **SIOCAIFADDR with an all-zero mask (`sa_len` 0) takes the classful mask**; IFCONFIG never fills the
+  mask or broadcast unless given.
+- **IFCONFIG's non-alias address set sends SIOCDIFADDR with an all-zero address first** (deleting the
+  primary; EADDRNOTAVAIL ignored), then SIOCAIFADDR; on an IFF_LOOPBACK interface the delete is
+  dropped [OBS-RE: IFCONFIG.EXE; OBS].
 
 ### 10.4 Group 'n' (statistics) on AF_INET sockets
 
@@ -726,8 +754,8 @@ Order [OBS-RE]:
 | 6E29-2B, 2F, 36 ('n' 41-43, 47, 54) | SIOSTATTCP/UDP/IP/ICMP/IGMP | copy of the stats struct; **`len` not consulted** |
 | 6E2C ('n' 44) | **SIOSTATSO** | 10.4.1 |
 | 6E2D ('n' 45) | SIOSTATRT | 80-byte records after a header; layout not read |
-| 6E2E / 6E37 | SIOFLUSHRT / SIOFLUSHRTIFP | flush routes (all / one interface) |
-| 6E30 / 6E33 ('n' 48/51) | SIOSTATIF / SIOSTATIF42 | u16 count at +0, slot *k* at **+2 + 111k**, written only where the interface index exists (so bytes 2-3 are slot 0's) |
+| 6E2E / 6E37 | SIOFLUSHRT / SIOFLUSHRTIFP | 10.4.3 |
+| 6E30 / 6E33 ('n' 48/51) | SIOSTATIF / SIOSTATIF42 | u16 count at +0, slot *k* at **+2 + 111k**, written only where the interface index exists (so bytes 2-3 are slot 0's); contents 10.4.4 |
 | 6E31 ('n' 49) | **SIOSTATAT** | 10.4.2 |
 | 6E32/35, 6E34 | SIOSTATARP / CNTAT, CNTRT | layouts not read |
 | other 'n' | | EOPNOTSUPP (45) |
@@ -752,6 +780,20 @@ order**, +10 broadcast (lo: 127.0.0.1). One record per address (aliases included
 list order. **Only the low byte of `len` counts** (0 means 1024); records = `max(1, limit / 14)`; no
 error exit.
 
+**10.4.3 SIOFLUSHRTIFP / SIOFLUSHRT** [OBS-RE: DHCPCD; OBS]: SIOFLUSHRTIFP takes an interface name in
+the data (DHCPCD passes `lan0` with len 4, no NUL; a 16-byte NUL-padded name works the same) and deletes
+**every route through that interface** - gateway, host, static, the default and the interface's own
+subnet route - answering **rc 0 even when nothing was there**, and **EINVAL for an unknown name**.
+SIOFLUSHRT **ignores its long** (DHCPCD passes an uninitialised one) and empties the whole table, rc 0.
+Re-adding an interface address recreates its subnet route; the default route must be re-added.
+
+**10.4.4 SIOSTATIF slot contents** [OBS, lan0 and lo]: `ifNumber` = the interfaces written; `iftIndex`
+= N of `lanN` and the slot index, **lo = 9**; **`iftDescr` = the RFC 1213 ifType name**
+(`Ethernet-Csmacd`, `Software Loopback`; 45 bytes copied from a packed table, so bytes after the NUL are
+the next names); **`iftType` 6 / 24**; mtu 1500 / 1536; lan0 the NIC MAC, **lo six zero bytes**;
+**`iftOperStatus` 1 for lan0, 0 for lo**; speed 10 000 000 / 0; **`iftLastChange` 0**; the counters
+are live (lo counts only output). Length 0-3 -> EINVAL (TCPIP32); 4 and up succeed.
+
 **Other groups**: 'f' 120 FIONSTATUS (4 u16: a tcpcb word, t_state, so_snd and so_rcv cc); 'f' 121,
 123, 124, 128, 's' 0-3, 's' 11-13 -> EOPNOTSUPP on AF_INET; **'t' 1/2 SIOCSMSL / SIOCGMSL** on TCP
 sockets only (stored as value x 2, read back / 2; other 't' -> EINVAL; on UDP/raw -> 45) [OBS-RE].
@@ -760,7 +802,18 @@ sockets only (stored as value x 2, read back / 2; other 't' -> EINVAL; on UDP/ra
 
 'r' 10/11 SIOCADDRT / SIOCDELRT (`rtioctl`): **no family check** - it overwrites both sockaddrs in the
 caller's ortentry (dst at +4, gateway at +14h) with `sa_len 16, sa_family 2` before use; a classful
-default mask when none is given; **any other 'r' -> EINVAL** [OBS-RE].
+default mask when none is given; **any other 'r' -> EINVAL** [OBS-RE]. A duplicate add answers 0
+silently (the routing socket's RTM_ADD answers EEXIST); a legacy delete that matches nothing also
+answers 0 [OBS].
+
+**Gateway 255.255.255.255** (DHCPCD's temporary clash-check route) is installed as an ordinary gateway
+route (UGP), and the interface is chosen by this rule, fitted to every measured case - the handler was
+not read [OBS; INF on the rule's shape]: (1) if a route covers 255.255.255.255 (a default route counts),
+the new route goes on that route's interface, any `dst` accepted, classful-masked; (2) otherwise the
+interface whose subnet contains `dst`, with that interface's mask (an interface at 0.0.0.0/24 accepts
+0.0.0.x); (3) otherwise **nothing is installed and the call still returns 0**. It never chooses lo and
+never treats 255.255.255.255 as "the interface with this broadcast address". The order of steps 1 and 2
+was not separable with one interface.
 
 ---
 
@@ -1038,7 +1091,9 @@ global is not established (AFINETK holds the global's address through `PDDBuffer
 
 On an AF_INET raw socket **the IP header is delivered** before the payload, whether or not IP_HDRINCL
 is set (contrary to `tcppr`'s setsockopt page); **`ip_len` is the payload length excluding the header,
-in host order**, and `ip_sum` is 0 [OBS]. IBM delivers ICMP to raw sockets **except the requests it
+in host order**, and `ip_sum` is 0 [OBS]. **Received IP options are delivered in place**: with a
+40-byte record-route option the header comes back with `ip_hl` 15 (60 bytes), the options after the 20
+fixed bytes, the payload at +60, and `ip_len` still the payload only (excluding the options) [OBS]. IBM delivers ICMP to raw sockets **except the requests it
 answers itself** (echo and timestamp measured) [OBS].
 
 ### 14.6 Limited broadcast
