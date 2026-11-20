@@ -25,6 +25,9 @@ programs (`tcpc.c`, `tcps.c`, `udpc.c`, `selects.c`) and `OS2IOCTL/os2ioctl.c` f
 sequences. **[DOC]** *TCP/IP Programming for OS/2* (IBM) for behavioural detail (`sock_init`
 requirement, `select` timeout semantics) the headers do not carry.
 
+The stack underneath this API - the drivers, `INET$` and its gate, CNTRL's bring-up, and how the
+drivers answer each call - is `tcpip-stack.md`.
+
 ---
 
 ## 1. Function map [DOC-IBM - `sys/socket.h`, `unistd.h`, `netdb.h`, `arpa/inet.h`, `sys/ioctl.h`]

@@ -101,6 +101,7 @@ Find the row that matches what you are doing and load only those docs.
 | REXX: embedding, external functions, macrospace | `rexx-api.md` |
 | Subclassing a WPS class, SOM methods | `wps-classes.md` + `som.md` |
 | Sockets / TCP-IP | `tcpip-sockets.md` |
+| The TCP/IP stack's drivers: INET$/AFINET$/AFOS2$, the gate, CNTRL and CALL_INIT, ioctl/option/sysctl answers | `tcpip-stack.md` |
 | Porting Unix/POSIX code with GCC/kLIBC (fd/`fork`/signal/`malloc`/socket emulation) | `klibc-runtime-glue.md` |
 | Why `fork()` fails, is slow, or needs `-Zfork`; how kLIBC fd/signal/socket internals map to `Dos*` calls | `klibc-runtime-glue.md` |
 | Which signal a `SIGSEGV`/`SIGCHLD`/job-control signal actually maps to, or why `SIGWINCH` never fires | `klibc-runtime-glue.md` section 4 |
@@ -189,6 +190,7 @@ the LIS form follows the kernel *variant*, not the CPU count.
   - `dive-video.md` - DIVE (Direct Interface Video Extensions): direct/offscreen video blitting
   - `unicode-conversion.md` - the `Uni*` codepage<->UCS-2 conversion API (`UconvObject`)
   - `tcpip-sockets.md` - the BSD-style sockets API (`socket`/`bind`/`soclose`/`select`)
+  - `tcpip-stack.md` - the MPTS stack underneath it: SOCKETSK/AFINETK/AFOS2, their devices and INIT, CNTRL and CALL_INIT, the gate, the word-format IOCtl path and CALL_ENTRYS, and the drivers' socket/ioctl/option/sysctl answers
 - POSIX/Unix compatibility layer (source-verified, not IBM documentation - see the doc's own
   provenance preamble for the `[SRC]` tag this section introduces):
   - `klibc-runtime-glue.md` - how kLIBC/LIBC Next (the GCC C runtime) implements POSIX fds,
