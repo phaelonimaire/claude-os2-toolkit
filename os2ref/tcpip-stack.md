@@ -721,7 +721,7 @@ Order [OBS-RE]:
 | 61/62 | SIOCMULTISBC / SFA | token ring only, else **EACCES (13)** |
 | 63 / 64 | SIOCAIFADDR / SIOCDIFADDR | in_control |
 | 70 | SIOCGUNIT | writes one dword at +14h = (unit of the last SLIP packet input) + 1, **-1 if none**, whatever the name [OBS: FF FF FF FF] |
-| 75 | SIOCGIFVALID | **EPERM** when the unit is at or above the bound count (section 14.1) |
+| 75 | SIOCGIFVALID | lan0-lan7: 0 when an adapter is in the slot (up or down), **EPERM** when none is (section 14.1); `lo` EINVAL; any other name (lan8, `LAN0`, `lan00`, empty) ENXIO; a length under the ifreq EINVAL, checked first; nothing written back [OBS] |
 | 76 | SIOCGIFBOUND | `struct bndreq {short bindings; short bound;}` [DOC-IBM `H/SYS/ioctlos2.h:26`]; always 0 (section 14.1) |
 | 77 | SIOCSIFRUNNINGBLK | the interface type must be 1 with no parent, else EOPNOTSUPP |
 | 150/151, 200-202 | extended flags, backup interfaces | |
