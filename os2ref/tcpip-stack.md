@@ -387,13 +387,20 @@ post-pass that copies results back [OBS-RE]:
   before the driver [OBS; the reason not established].
 - **69h** is CALL_ENTRYS (7.3); **68h** -> 8103h on every path.
 
-The same pre-pass/dispatcher/post-pass is what IDC 4 reaches for 69h only and what CALL_ENTRYS kind A
-entries run.
+CALL_ENTRYS kind A entries run the same pre-pass/dispatcher/post-pass, with their own scratch (7.3). IDC 4
+never reaches the pre-pass: 69h goes to CALL_ENTRYS, any other function to the dispatcher with an
+already-flat block (section 5).
 
 ### 7.2 The word-format conversion
 
-[OBS-RE: SOCKETSK's pre- and post-pass routines, read from the bytes; the defects below are static
-readings, not measured]
+[OBS-RE: SOCKETSK's pre- and post-pass routines, read from the bytes. OBS, on WSeB's retail stack
+through DosDevIOCtl and through CALL_ENTRYS from ring 0, matching the reading except where 7.3 says
+kind A differs: the sockaddr restore (bind, sendto, recvfrom, accept); the namelen of accept,
+getsockname and getpeername; fromlen; getsockopt's optval for SO_BROADCAST (the option bit, 0020h),
+SO_RCVBUF (4 bytes), SO_TYPE and SO_ERROR (untouched), SO_LINGER (word 0 the option bit, word 1 the
+caller's own), and optlen never written; FIONREAD and SIOCATMARK; OSIOCGARP's lost hardware address;
+select's 8103h refusals; iovec consumption (getsockopt, getsockname and getpeername through
+DosDevIOCtl only: the table has no entry for them). The defects paragraph says which were not measured]
 
 **General rules**:
 - every `int` is a u16 and every pointer a 16:16 (NULL stays 0); the last two words are `res` (the
@@ -416,7 +423,7 @@ readings, not measured]
 | 40 socket | `+0 domain, +2 type, +4 proto, +6 res, +8 err` | res, err |
 | 41 bind, 44 connect | `+0 s, +2 *name, +6 namelen, +8 res, +A err` | name restored |
 | 42 listen | `+0 s, +2 backlog, +4 res, +6 err` | |
-| 43 accept, 54 getsockname, 55 getpeername | `+0 s, +2 *name, +6 *namelen, +A res, +C err` | **`*namelen` <- the caller's own input value**; the stack's length is lost |
+| 43 accept, 54 getsockname, 55 getpeername | `+0 s, +2 *name, +6 *namelen, +A res, +C err` | **`*namelen` <- the caller's own input value**; the stack's length is lost (kind A's accept: the stack's length, 7.3) |
 | 45 sendto | `+0 s, +2 *buf, +6 len, +8 flags, +A *to, +E tolen, +10 pid, +12 res, +14 err` | to restored |
 | 46 send | `+0 s, +2 *buf, +6 len, +8 flags, +A pid, +C res, +E err` | |
 | 47 sendmsg | `+0 s, +2 *msg, +6 flags, +8 pid, +A res, +C err` | if err = 0 the caller's iovec is consumed by res |
@@ -431,7 +438,7 @@ readings, not measured]
 | 58 select | `+0 *array (u16 each), +4 nr, +6 nw, +8 ne, +A timeout (32-bit), +E res, +10 err` | array narrowed back (all n low words) |
 | 59 gethostid | `+0 *hostid (u32), +4 res, +6 err` | the stack writes the u32 directly |
 | 61 getversion | `+0 *version, +4 res, +6 err` | |
-| 78 readv | `+0 s, +2 *iov, +6 iovcnt, +8 res, +A err` | iovec consumed if err = 0 |
+| 78 readv | `+0 s, +2 *iov, +6 iovcnt, +8 res, +A err` | iovec consumed if err = 0; **a NULL iov is passed as 0 and the call made: res 0, err 22 (EINVAL)** [OBS] |
 | 79 writev | `+0 s, +2 *iov, +6 iovcnt, +8 pid, +A res, +C err` | iovec consumed if err = 0 |
 | C0-C3, C6 | the parm is passed unconverted (flat) | |
 | C4, C5 | as C0, with the 16:16 at parm+0Ah converted in the caller's block | restored |
@@ -458,7 +465,7 @@ dir | len << 16 | cmd16` and a converted copy of the data:
 | cmd16 | len | conversion | back to the caller |
 |---|---|---|---|
 | 667D, 667E (FIOASYNC, FIONBIO) | 4 | 4 raw bytes | data word <- the input |
-| **667F (FIONREAD), 7307 (SIOCATMARK)** | 4 | 4 raw bytes | **data word <- the caller's input, not the answer** |
+| **667F (FIONREAD), 7307 (SIOCATMARK)** | 4 | 4 raw bytes | **data word <- the caller's input, not the answer** (kind A: the answer, 7.3) |
 | 690C, 6916, 6933, 6934 (sets) | 20h | ifreq: name, sockaddr at +10h | data word 0 <- an uninitialised word |
 | 690D, 690F, 6912, 6915 (the O... gets) | 20h | ifreq + sockaddr | name and the 16-byte (osockaddr) sockaddr copied back |
 | 690E, 6913 (sets) | 20h | ifreq + sockaddr | data word 0 <- uninitialised |
@@ -473,11 +480,12 @@ dir | len << 16 | cmd16` and a converted copy of the data:
 
 **Any cmd not listed leaves cmd32, data and len uninitialised.**
 
-**Defects in IBM's converter** (static, not measured): the 40h-byte rtentry of 720Ah/720Bh is written
-into the 32h-byte scratch and overruns the dword block's socket/cmd/data slots; "set" ioctls write an
-uninitialised word over the caller's data word 0; a NULL namelen or NULL ioctl data is dereferenced
-in the post-pass at ring 0 [INF]; iovcnt > 32 overruns the frame; unlisted cmds pass garbage. None
-affects `TCPIP32`, whose gate takes the 32-bit block directly.
+**Defects in IBM's converter**: **an accept with a NULL namelen traps in ring 0** at the post-pass
+write [OBS]. Static, not measured: the 40h-byte rtentry of 720Ah/720Bh is written into the 32h-byte
+scratch and overruns the dword block's socket/cmd/data slots; "set" ioctls write an uninitialised word
+over the caller's data word 0; a NULL ioctl data pointer is dereferenced in the post-pass at ring 0
+[INF]; iovcnt > 32 overruns the frame; unlisted cmds pass garbage. None affects `TCPIP32`, whose gate
+takes the 32-bit block directly.
 
 ### 7.3 CALL_ENTRYS (69h)
 
@@ -497,13 +505,24 @@ There is no getsockopt, get*name, shutdown, sendmsg/recvmsg, gethostid or sysctl
 (plain `retf`); the entry sets its own DS and stamps +0Dh (0Bh) and +0Eh (the call number) itself;
 **task time only**; no ownership check.
 
-- **Kind A** (13 entries): DevHlp 57h VMAlloc of 100h bytes as scratch, then **exactly the `INET$`
-  IOCtl path** (pre-pass, dispatcher, post-pass), then VMFree; AX = 0 on return.
+- **Kind A** (13 entries): DevHlp 57h VMAlloc of 100h bytes as scratch, then the `INET$` IOCtl path's
+  pre-pass, dispatcher and post-pass, then VMFree; AX = 0 on return. **The scratch differs**
+  [OBS-RE]: the dword block at +0 (3Ch), the struct scratch at +3Ch (3Ch), the iovec scratch at +7Ch
+  (16 iovecs), and the two dwords the IOCtl path keeps apart - the stack's length or answer and the
+  caller's saved input - at **one address, +78h**. So **accept, FIONREAD and SIOCATMARK return the stack's
+  value through kind A** (accept measured: namelen 20 in, 16 back
+  [OBS]); more than 16 iovecs overrun the block itself; a route add/delete's rtentry overruns into
+  +78h rather than the dword block.
 - **Kind B** (select, readv, writev): no VMAlloc; jumps to 32-bit handlers that take the 16-bit parm
   directly, write res/err back as words, set DONE. Differences from the IOCtl path: select compares n
   **unsigned** (n > 1024 or n < 0 -> 8103h) and **zero-extends** the socket numbers; readv/writev
   zero-extend s and iovcnt, **refuse iovcnt > 16 with err 22 (EINVAL), res 0, no call**, and convert
-  the iovec into an mbuf (none -> err 55 ENOBUFS).
+  the iovec into an mbuf (none -> err 55 ENOBUFS). Measured [OBS]: readv with 17 entries -> DONE, err
+  22, res 0, no call; with 16 -> the data and the consumption; select counts summing to -1, 1025
+  entries and a NULL array -> 8103h, res untouched. What follows kind B's skipped conversion of a NULL
+  iovec was not read or measured. SOCKETSK's IDC entry (section 5) was not measured: a CALL_ENTRYS soclose trapped the
+  stack before it ran (a NULL packet pointer reaching the soclose entry's worker; its origin not
+  established).
 
 **The consumer is TCPBEUI.OS2** (NetBIOS over TCP/IP) - the only binary under `IBMCOM`, `MPTN` and
 `IBMLAN` that issues 69h [OBS-RE, byte census]. At its init it `DosOpen`s `\DEV\INET$`, issues
