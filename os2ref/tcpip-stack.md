@@ -255,8 +255,9 @@ returned, CNTRL would loop on them every 200/500 ms; harmless but busy.
 **An interrupted wait** [OBS-RE: each handler's loop, read in SOCKETSK.SYS and AFINETK.SYS]: none of
 the four answers an error. INET$ 63h and 64h run the timer routine, block for 200 or 500 ms on their
 own ID, discard the block's result and loop - an interrupt only ends one sleep early. AFINET$ 63h
-blocks 30 s on ID 2Ah, retries the block when it returns 2, and otherwise runs its adapter pass and
-blocks again. AFINET$ 60h blocks with no timeout, ignores the result and proceeds as if woken: it
+blocks 30 s on ID 2Ah, runs its adapter pass and blocks again: its block routine answers 0 when woken
+and 1 for both a timeout and an interrupt, so the handler's test for a result of 2 never fires and an
+interrupt, like a timeout, costs one early adapter pass. AFINET$ 60h blocks with no timeout, ignores the result and proceeds as if woken: it
 copies out whatever strings are queued (usually none), clears the count and answers DONE - so an
 interrupted 60h is rc 0 with no text. What the kernel does with a never-returning handler whose
 thread is being killed is not read.
