@@ -260,7 +260,9 @@ interrupted is not established.
 **Convention** [OBS-RE]: the caller does `AttachDD("INET$")` (DevHlp 2Ah) for `{IDC offset, IDC
 selector, IDC DS}`, loads **DS = the IDC DS and AX = the function**, and far-calls the entry;
 arguments are on the caller's stack, results in AX or through a pointer argument. `INET$` and `IFNET$`
-share the entry. **AX outside 1-7 returns with AX unchanged, no error.**
+share the entry. **AX outside 1-7 comes back as AX - 7, no error** [OBS-RE: the entry's dispatch chain
+in SOCKETSK.SYS, object 2 at 64A7h-64BFh]: it decrements AX once per function, testing for zero, and
+falls through to `retf` - so AX 99 returns 92 and AX 0 returns FFF9h. It does not come back unchanged.
 
 | AX | what it does | arguments -> result | used by |
 |---|---|---|---|
@@ -272,8 +274,12 @@ share the entry. **AX outside 1-7 returns with AX unchanged, no error.**
 | 6 | AX = 1 if IFNET$'s "displaced" flag is set, else 0 | - | none found |
 | 7 | writes the **32-bit ring-0 socket entry** into the caller's dword | far `ULONG *` | `r0lib32.lib` |
 
-The order of the stacked arguments as the dispatcher reads them, AX after IDC 4, and IDC 5's answer
-for a domain >= 2Dh are not established.
+**IDC 5 out of range** [OBS-RE: IDC 5's body, SOCKETSK.SYS object 2 at 097Ah]: a domain below 0
+(compared signed) or at or above 2Dh returns **AX = FFFFh** before anything is written - no slot, no
+count, IFNET$'s flag untouched.
+
+The order of the stacked arguments as the dispatcher reads them, and AX after IDC 4, are not
+established.
 
 **The ring-0 libraries** [DOC-IBM: Toolkit `SAMPLES/TCPIPTK/R0LIB32/readme`; OBS-RE: the library object
 code]: `r0lib32.lib`'s `sock_init()` does AttachDD INET$ and IDC 7; each call then builds **exactly the
