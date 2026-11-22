@@ -250,8 +250,16 @@ Started only when `AFINET$` is open [OBS-RE]:
 | watchdog | **AFINET$ 63h** | **never returns**: every 30 s checks each bound adapter that is UP through the NDIS side |
 
 The main thread's **AFINET$ 65h every 60 s** is the ARP ageing tick (section 13.5). If 63h/64h
-returned, CNTRL would loop on them every 200/500 ms; harmless but busy. What IBM's waits answer if
-interrupted is not established.
+returned, CNTRL would loop on them every 200/500 ms; harmless but busy.
+
+**An interrupted wait** [OBS-RE: each handler's loop, read in SOCKETSK.SYS and AFINETK.SYS]: none of
+the four answers an error. INET$ 63h and 64h run the timer routine, block for 200 or 500 ms on their
+own ID, discard the block's result and loop - an interrupt only ends one sleep early. AFINET$ 63h
+blocks 30 s on ID 2Ah, retries the block when it returns 2, and otherwise runs its adapter pass and
+blocks again. AFINET$ 60h blocks with no timeout, ignores the result and proceeds as if woken: it
+copies out whatever strings are queued (usually none), clears the count and answers DONE - so an
+interrupted 60h is rc 0 with no text. What the kernel does with a never-returning handler whose
+thread is being killed is not read.
 
 ---
 
