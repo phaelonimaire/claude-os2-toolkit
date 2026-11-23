@@ -785,18 +785,21 @@ Order [OBS-RE]:
 
 | cmd | name | rule |
 |---|---|---|
-| 6E29-2B, 2F, 36 ('n' 41-43, 47, 54) | SIOSTATTCP/UDP/IP/ICMP/IGMP | copy of the stats struct; **`len` not consulted** |
+| 6E29-2B, 2F, 36 ('n' 41-43, 47, 54) | SIOSTATTCP/UDP/IP/ICMP/IGMP | copy of the stats struct, whole (F0h, 24h, 60h, C0h, 24h bytes - icmpstat as the Toolkit header lays it out with `MIB` defined); **`len` and the pointer not checked**; rc 0 |
+| 6EF1-F3, F7, FE ('n' 241-243, 247, 254) | the Z twins | **zero the stack's own struct and write nothing to the caller**; rc 0 (NETSTAT's undocumented `-z` sends them) |
 | 6E2C ('n' 44) | **SIOSTATSO** | 10.4.1 |
-| 6E2D ('n' 45) | SIOSTATRT | 80-byte records after a header; layout not read |
+| 6E2D ('n' 45) | SIOSTATRT | 10.4.5 |
 | 6E2E / 6E37 | SIOFLUSHRT / SIOFLUSHRTIFP | 10.4.3 |
 | 6E30 / 6E33 ('n' 48/51) | SIOSTATIF / SIOSTATIF42 | u16 count at +0, slot *k* at **+2 + 111k**, written only where the interface index exists (so bytes 2-3 are slot 0's); contents 10.4.4 |
 | 6E31 ('n' 49) | **SIOSTATAT** | 10.4.2 |
-| 6E32/35, 6E34 | SIOSTATARP / CNTAT, CNTRT | layouts not read |
+| 6E32 ('n' 50) | SIOSTATARP | 10.4.5 |
+| 6E34 / 6E35 ('n' 52/53) | SIOSTATCNTRT / CNTAT | the route count / ARP entry count **added to** the caller's dword - it is not zeroed first, and SOCKETSK stores no length there for these; `len` not read |
 | other 'n' | | EOPNOTSUPP (45) |
 
 **10.4.1 SIOSTATSO** [OBS-RE; OBS]: +0 u32 count; records from +4, **26 bytes each**: +0 u16 socket
 number (**0 for a socket with no descriptor**), +2 not written, +4 u16 so_type, +6 foreign port, +8
-local port (both network order), +10 u16 TCP state (BSD numbering; 0 unless a TCP socket with a tcpcb),
+local port (both network order), +10 u16 TCP state (0 unless a TCP socket with a tcpcb; NETSTAT names 0-10 CLOSED, LISTEN, SYN_SENT, SYN_RCVED,
+ESTABLISH, CLOSE_WAIT, FIN_WAIT_1, CLOSING, LAST_ACK, FIN_WAIT_2, TIME_WAIT - its state-name table, in order),
 +12 foreign address, +16 local address (network order), +20 u16 `so_options`, **+22 u16 highest
 listen-queue length reached** (NETSTAT -l "MAX QUEUED"; its writer was not found - meaning from the
 measurement and NETSTAT's label [INF]), **+24 u16 connections refused because the listen queue was
@@ -827,6 +830,16 @@ Re-adding an interface address recreates its subnet route; the default route mus
 the next names); **`iftType` 6 / 24**; mtu 1500 / 1536; lan0 the NIC MAC, **lo six zero bytes**;
 **`iftOperStatus` 1 for lan0, 0 for lo**; speed 10 000 000 / 0; **`iftLastChange` 0**; the counters
 are live (lo counts only output). Length 0-3 -> EINVAL (TCPIP32); 4 and up succeed.
+
+**10.4.5 SIOSTATRT and SIOSTATARP** [OBS-RE: AFINETK.SYS's arms]: both take their limit L from the dword
+SOCKETSK stored at the start of the data. **SIOSTATRT**: L 0 means 8004h (the size of the Toolkit's
+`struct rtentries`, `H/NET/route.h`); max = (L - 4) / 50h, and max 0 writes the 4-byte header as zeros;
+otherwise one record per route, each a 64-byte `ortentry` (`route.h`) **followed by the interface
+name with its NUL** - so the stride varies and 50h is a per-record budget, not the record size - then
+the header, u16 host-route count and u16 network-route count. rc 0 always. **SIOSTATARP**: max = L /
+2Ch; 0 writes nothing (rc 0); otherwise 2Ch-byte records from **+0, no header and no count** (the
+first record overwrites the stored length); rc 0 always. Several record fields (`metric1`'s source,
+the 4 bytes past `oarptab`, the flag values) are not established.
 
 **Other groups**: 'f' 120 FIONSTATUS (4 u16: a tcpcb word, t_state, so_snd and so_rcv cc); 'f' 121,
 123, 124, 128, 's' 0-3, 's' 11-13 -> EOPNOTSUPP on AF_INET; **'t' 1/2 SIOCSMSL / SIOCGMSL** on TCP
