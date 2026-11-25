@@ -767,10 +767,15 @@ Order [OBS-RE]:
   SIOCSIFBRDADDR sets one (then `sa_len` 16); the interface route becomes `0 / mask`; **the default
   route survives**.
 - **SIOCSIFADDR of a real address on a DOWN interface brings it UP** (8842h -> 8843h) and restores its
-  subnet route. **So does SIOCAIFADDR**, which is how IFCONFIG's plain `ifconfig lan0 <addr> netmask <m>`
-  (no `up`) brings an interface UP: AFINETK's SIOCAIFADDR arm checks the alias and then continues into
-  SIOCSIFADDR's arm [OBS-RE: AFINETK.SYS in_control]; measured on a clone, a down lan0 (8842h) and an
-  unconfigured one at boot both read UP and RUNNING after it [OBS].
+  subnet route. **SIOCAIFADDR does too, but only for a new AF_INET address or a supplied mask** - which
+  is how IFCONFIG's plain `ifconfig lan0 <addr> netmask <m>` (no `up`; its delete comes first, so the
+  address is new) brings an interface UP; measured on a clone, a down lan0 (8842h) and an unconfigured
+  one at boot both read UP and RUNNING after it [OBS]. In AFINETK's `in_control` the two commands share
+  the interface-address allocation, then split; SIOCSIFADDR always runs the interface's address init
+  (which brings it UP), SIOCAIFADDR runs it only when `ifra_addr`'s family is AF_INET **and** either
+  no address on the interface equals it, or `ifra_mask.sa_len` is non-zero, or the interface is
+  point-to-point with an AF_INET `ifra_dstaddr` [OBS-RE: AFINETK.SYS in_control's second 'i' table].
+  So a repeated SIOCAIFADDR of the interface's own address with no mask does not bring it UP.
 - A stack-computed broadcast address comes back with `sa_len` 0, an explicitly set one with 16; a
   netmask comes back with the BSD trimmed length (**`sa_len` 7 for 255.255.255.0**).
 - A DHCP-configured lan0 reads flags **8843h** (UP and RUNNING among them).
