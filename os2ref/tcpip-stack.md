@@ -767,7 +767,10 @@ Order [OBS-RE]:
   SIOCSIFBRDADDR sets one (then `sa_len` 16); the interface route becomes `0 / mask`; **the default
   route survives**.
 - **SIOCSIFADDR of a real address on a DOWN interface brings it UP** (8842h -> 8843h) and restores its
-  subnet route.
+  subnet route. **So does SIOCAIFADDR**, which is how IFCONFIG's plain `ifconfig lan0 <addr> netmask <m>`
+  (no `up`) brings an interface UP: AFINETK's SIOCAIFADDR arm checks the alias and then continues into
+  SIOCSIFADDR's arm [OBS-RE: AFINETK.SYS in_control]; measured on a clone, a down lan0 (8842h) and an
+  unconfigured one at boot both read UP and RUNNING after it [OBS].
 - A stack-computed broadcast address comes back with `sa_len` 0, an explicitly set one with 16; a
   netmask comes back with the BSD trimmed length (**`sa_len` 7 for 255.255.255.0**).
 - A DHCP-configured lan0 reads flags **8843h** (UP and RUNNING among them).
