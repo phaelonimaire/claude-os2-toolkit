@@ -749,17 +749,17 @@ Order [OBS-RE]:
 | 35 | SIOCGIFBRDADDR | no address -> 49; needs IFF_BROADCAST or IFF_POINTOPOINT, else EINVAL |
 | 37 | SIOCGIFNETMASK | no address -> 49 |
 | 40-43 | SIOCSIF802_3 / NO802_3 / NOREDIR / YESREDIR | flag bits; 802_3 sets MTU 1492, NO802_3 1500 |
-| 45 | SIOCSIFMTU | **256 <= mtu <= 17800**, else EINVAL; the unit must be below the bound count |
+| 45 | SIOCSIFMTU | **256 <= mtu <= 17800**, else EINVAL; stored, DEFMTU cleared, the interface handler's answer ignored - so an unbound slot (lan1 on a one-NIC system) answers 0 too [OBS; OBS-RE: AFINETK.SYS ifioctl] |
 | 49/50 | SIOCSARP_TR / SIOCGARP_TR | `struct arpreq_tr` [DOC-IBM `H/NET/if_arp.h:96`]: rcf at +24h, rseg at +26h; family checks as 30-32 |
 | 51/52 | SIOCADDMULTI / DELMULTI | LAN answers 0 |
-| 61/62 | SIOCMULTISBC / SFA | token ring only, else **EACCES (13)** |
+| 61/62 | SIOCMULTISBC / SFA | the interface's MAC type must be 1 or 100h, else **EACCES (13)**: a bound Ethernet lan0 answers **0**; lo and an unbound slot answer EACCES [OBS] |
 | 63 / 64 | SIOCAIFADDR / SIOCDIFADDR | in_control |
 | 70 | SIOCGUNIT | writes one dword at +14h = (unit of the last SLIP packet input) + 1, **-1 if none**, whatever the name [OBS: FF FF FF FF] |
 | 75 | SIOCGIFVALID | lan0-lan7: 0 when an adapter is in the slot (up or down), **EPERM** when none is (section 14.1); `lo` EINVAL; any other name (lan8, `LAN0`, `lan00`, empty) ENXIO; a length under the ifreq EINVAL, checked first; nothing written back [OBS] |
 | 76 | SIOCGIFBOUND | `struct bndreq {short bindings; short bound;}` [DOC-IBM `H/SYS/ioctlos2.h:26`]; always 0 (section 14.1) |
 | 77 | SIOCSIFRUNNINGBLK | the interface type must be 1 with no parent, else EOPNOTSUPP |
 | 150/151, 200-202 | extended flags, backup interfaces | |
-| 156 | SIOCARP | the int is an IPv4 address in network order; sends one broadcast ARP request for it, **sender = the address of the interface whose subnet holds it, else 0.0.0.0**; **rc 0 always**, nothing written back (the answer arrives in the ARP table) [OBS] |
+| 156 | SIOCARP | the int is an IPv4 address in network order; sends one broadcast ARP request for it, **sender = the address of the interface whose subnet holds it, else 0.0.0.0**; **rc 0** while at least one lan interface is up, running and ARP-capable, else **ENXIO (6)** [OBS-RE: AFINETK.SYS SIOCARP], nothing written back (the answer arrives in the ARP table) [OBS] |
 
 **Measured details of the address setters** [OBS, a lan0-only clone, the sequence DHCPCD drives]:
 - **SIOCSIFADDR 0.0.0.0** leaves the interface with address 0.0.0.0, **still UP** (flags stay 8843h),
@@ -776,7 +776,10 @@ Order [OBS-RE]:
   no address on the interface equals it, or `ifra_mask.sa_len` is non-zero, or the interface is
   point-to-point with an AF_INET `ifra_dstaddr` [OBS-RE: AFINETK.SYS in_control's second 'i' table].
   So a repeated SIOCAIFADDR of the interface's own address with no mask does not bring it UP.
-- A stack-computed broadcast address comes back with `sa_len` 0, an explicitly set one with 16; a
+- A broadcast address's `sa_len` is whatever its last writer stored: SIOCSIFBRDADDR stores the caller's
+  sockaddr as given, SIOCAIFADDR's computed one is 16, and the address init writes only the address
+  (the `sa_len` kept) [OBS-RE: AFINETK.SYS in_control, in_ifinit] - DHCPCD sets its broadcast with
+  `sa_len` 0, which is why a DHCP-configured lan0 returns 0; a
   netmask comes back with the BSD trimmed length (**`sa_len` 7 for 255.255.255.0**).
 - A DHCP-configured lan0 reads flags **8843h** (UP and RUNNING among them).
 - **SIOCSIFRUNNINGBLK** (77) answers **EOPNOTSUPP (45) at once on lan0 and lo**, ENXIO for an unknown
@@ -1097,7 +1100,7 @@ IOCtl category 0Bh only: **60h, 62h, 68h -> DONE, no work**, at any time; anythi
   unit i), each passed to `if_attach`. Nothing reads a count from PROTOCOL.INI, the configuration or
   `DEVICE=` here - **all eight always exist**. PROTOCOL.INI decides only how many are **bound**, filled
   from lan0 upward by the NDIS bind callback. The unbound ones stay placeholders: **flags 3C2Ah, a zero
-  MAC in SIOCGIFCONF, SIOCGIFVALID -> EPERM**, SIOCSIFMTU -> EINVAL. A ninth adapter has no slot.
+  MAC in SIOCGIFCONF, SIOCGIFVALID -> EPERM**; SIOCSIFMTU on one answers 0 (section 10.3). A ninth adapter has no slot.
 - **SIOCGIFBOUND** returns `{bindings, bound}`: `bindings` is counted once at INIT during the PROTMAN
   registration (the adapters TCP/IP's PROTOCOL.INI `BINDINGS=` lists [INF]); `bound` is incremented by
   the NDIS bind callback per MAC bound; rc always 0 [OBS: `01 00 01 00` with one NIC].
