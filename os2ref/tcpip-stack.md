@@ -784,6 +784,19 @@ Order [OBS-RE]:
 - A DHCP-configured lan0 reads flags **8843h** (UP and RUNNING among them).
 - **SIOCSIFRUNNINGBLK** (77) answers **EOPNOTSUPP (45) at once on lan0 and lo**, ENXIO for an unknown
   name (token ring only, as `tcppr` says); DHCPCD's adapter-change thread ends on the error.
+- **Deleting an interface's last address takes it DOWN** (IFF_UP cleared; RUNNING and the routes
+  kept): SIOCDIFADDR or SIOCAIFADDR on an UP interface holding exactly one address, when the request's
+  address is 0 or equals it. Deleting an alias, or the primary while an alias remains, leaves it UP;
+  SIOCDIFADDR with address 0 answers EADDRNOTAVAIL, keeps the address, and still takes it DOWN
+  [OBS: a template clone; OBS-RE: AFINETK.SYS in_control, before the address lookup]. On lo, a
+  SIOCAIFADDR of its existing address clears UP and sets it again in the same call, answering 0
+  [OBS-RE].
+- **SIOCSIFNETMASK keeps the old subnet number for the broadcast**: on 192.168.1.172/24, setting
+  255.255.255.192 gives broadcast 192.168.1.63, not .191 [OBS]. **SIOCSIFNETMASK or SIOCSIFDSTADDR on
+  an interface with no address** creates an empty one (address 0); SIOCSIFBRDADDR with no address
+  answers EADDRNOTAVAIL, and EINVAL without IFF_BROADCAST [OBS-RE: AFINETK.SYS in_control].
+- **The classful masks** for a zero mask: A 255.0.0.0, B 255.255.0.0, and C, D and E all 255.255.255.0;
+  the computed broadcast is the subnet with the host bits set [OBS; OBS-RE: AFINETK.SYS in_ifinit].
 - **SIOCAIFADDR with an all-zero mask (`sa_len` 0) takes the classful mask**; IFCONFIG never fills the
   mask or broadcast unless given.
 - **IFCONFIG's non-alias address set sends SIOCDIFADDR with an all-zero address first** (deleting the
