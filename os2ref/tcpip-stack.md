@@ -356,7 +356,7 @@ gate sites, exhaustive]:
 | 45 | SENDTO | `[s, buf, len, flags, to, tolen, pid, res, err]` | pid appended by TCPIP32, **never read** by SOCKETSK |
 | 46 | SEND | `[s, buf, len, flags, pid, res, err]` | pid ignored |
 | 47, 48, 49 | SENDMSG, RECVFROM, RECV | | SENDMSG carries a pid too |
-| 4C | SEND_FILE | 14 slots | direct handler only; through any packet path the 0 handler would be called |
+| 4C | SEND_FILE | 14 slots | direct handler only; through any packet path the 0 handler would be called. The file offset + byte count is checked against the file size as a **32-bit sum, which wraps** [OBS-RE: SOCKETSK.SYS send_file]; TCPIP32 refuses a call without MSG_CLOSE (800h) [OBS] |
 | 50, 51 | RECVMSG, SHUTDOWN `[s, how, res, err]` | | |
 | 52, 53 | SET/GETSOCKOPT | | section 11 |
 | 54, 55 | GETSOCKNAME, GETPEERNAME | | |
@@ -366,15 +366,15 @@ gate sites, exhaustive]:
 | 59 | GETHOSTID `[&id, ...]` | | section 14.4 |
 | 5B | SYSCTL (6 args + res, err) | | section 12 |
 | 5C | WINSELECT | | BSD `select` |
-| 5E | ACCEPTEX | 8 args + res, err | semantics not read |
-| 61 | GETVERSION `[*version]` | | value not read |
+| 5E | ACCEPTEX | 8 args + res, err | only `*accept_s = -1` is accepted (else EOPNOTSUPP); waits for the first data before returning; a NULL or bad receive buffer skips the receive [OBS; DOC-IBM tcppr: wakes only after the first data block] |
+| 61 | GETVERSION `[*version]` | | writes `6.3000`, a NUL, then the driver's INIT banner bytes - 65 bytes in all; string length 6; res 0, err 0 [OBS: WSeB, through TCPIP32, the gate and the IOCtl path alike] |
 | 62, 63, 64 | CALL_INIT, UIPCTIM1/2 | none | CNTRL, as IOCtls (section 4) |
 | 6E | CANCEL (`so_cancel`) `[s, res, err]` | | |
 | 6F | PUSH | `[s, 0, flag]` | tests and clears a socket bit, writes 1/0 into slot 2; 38 for a bad socket; no caller found |
-| 71 | ABORT (`soabort`) `[s, res, err]` | | body not read |
+| 71 | ABORT (`soabort`) `[s, res, err]` | | zeroes res; a bad or unknown socket -> res -1, err 38; wakes every thread in a call on the socket (they answer EINTR) and waits for them; if the socket is gone afterwards, **only err 38 is written** (res stays 0); then a listener's queued connections are aborted and the protocol's PRU_ABORT runs (TCP: the peer gets an RST) [OBS-RE: SOCKETSK.SYS soabort; OBS] |
 | 78, 79 | READV, WRITEV | | WRITEV carries a pid |
 | 7A | CALL_20 | none | a no-op |
-| 7C | WASCANCEL | | socket >= 8000h or unknown -> slot 0 = 1; no caller found |
+| 7C | WASCANCEL | | socket >= 8000h or unknown -> slot 0 = 1; 0 only while a so_cancel is pending on the socket, else 1; through the IOCtl path the answer is not written back; no caller found [OBS] |
 | C0-C6 | the SLIP set (`struct slpacket`) | | enabled only after AF_INET registered SLIP handlers; 8103h otherwise |
 | F0, F1, F3 | debug buffer calls | | INETDBG |
 | F2 | SELTOFLAT `[16:16 in, ..., err]` | | flat 0 -> slot 1 = -1, slot 2 = 14; else both 0 |
