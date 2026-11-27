@@ -945,6 +945,21 @@ was not separable with one interface.
   s** [OBS].
 - **TCP_TIMESTMP / TCP_WINSCALE get return the internal flag bit** - 80h / 20h - not 1; WINSCALE is on
   (20h) on a fresh socket, TIMESTMP off; UDP -> EINVAL [OBS].
+- **TIMESTMP, WINSCALE and CC sets answer EACCES (13) once the connection is past LISTEN** (SYN_SENT,
+  ESTABLISHED, CLOSE_WAIT and the closing states), whatever the optlen; on a fresh socket an optlen
+  under 4 answers EINVAL **and still applies the flag** from the given bytes. **Setting TCP_CC also
+  sets or clears SO_TTCP (2000h) in so_options**, which SO_OPTIONS (1010h) then reports [OBS;
+  OBS-RE: AFINETK.SYS tcp_ctloutput].
+
+### 11.4 What an accepted socket and a buffer-size change carry [OBS; OBS-RE]
+
+- **An accepted socket takes the listener's so_options flags and SO_LINGER, and nothing else**: its
+  SO_SNDTIMEO/SO_RCVTIMEO read 0, its low-water marks 4096 and 1, IP_TTL 64 and IP_TOS 0, whatever the
+  listener had set [OBS: a template clone]. (A static reading that has sonewconn copying the timeouts
+  is contradicted by that measurement.)
+- **SO_SNDBUF / SO_RCVBUF clamp the matching low-water mark to the new size, compared unsigned**:
+  SNDLOWAT 3000 then SNDBUF 1024 reads SNDLOWAT 1024; SNDBUF 0 reads 0; a low-water mark of -1 is
+  clamped to the new size [OBS; OBS-RE: SOCKETSK.SYS sbreserve].
 
 ---
 
