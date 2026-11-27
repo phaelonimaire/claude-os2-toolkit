@@ -971,7 +971,9 @@ was not separable with one interface.
 - `namelen` must be 2..12, else EINVAL; bad pointers -> EFAULT.
 - **The result slot = `*oldlenp` after the call**, and `TCPIP32`'s `sysctl` returns it to the program;
   oldlenp NULL -> 0 (the handler still runs, a set via newp takes effect) [OBS]. oldp non-NULL with
-  oldlenp NULL dereferences NULL in ring 0 [OBS-RE; not run].
+  oldlenp NULL dereferences NULL in ring 0 [OBS-RE; not run]. `name` is verified for read, `oldlenp`,
+  `oldp` **and `newp` for write** [OBS-RE: SOCKETSK.SYS 0x320dd]. The protosw search **skips a matching
+  protosw with no pr_sysctl** and goes on to the next (IP's sysctl sits on AFINETK's type-0 entry).
 - `name[0]`: **1 CTL_KERN** (namelen >= 4; `name[1] == 0` -> 0; `name[3] == 70` a float version; else
   42 - KERN_HOSTNAME, KERN_HOSTID, KERN_MAXFILES are header-only); **4 CTL_NET** `{4, family, protocol,
   ...}` -> that family's protosw with `pr_protocol == name[2]` and a `pr_sysctl`, called with name+3;
@@ -986,14 +988,22 @@ was not separable with one interface.
 |---|---|---|
 | 0 IP | 1 IPCTL_FORWARDING, 2 IPCTL_SENDREDIRECTS; 40 IPCTL_INETCFG; 41 IPCTL_INETVER | 45; wrong namelen -> ENOTDIR (20) |
 | 1 ICMP | 1-3 | 42 |
-| 6 TCP | 1-6 (6 = INETCFG) | 42 |
+| 6 TCP | 1, 2, 3, 6 (6 = INETCFG); 4 and 5 -> 42 [OBS] | 42 |
 | 17 UDP | 1 CHECKSUM, 2 STATS, 31 INETCFG | 42 |
 | raw, 2, 255 | none | 42 |
-| route `{4, 39, 0, ...}` | namelen must be 3; **NET_RT_DUMP 1, NET_RT_FLAGS 2, NET_RT_IFLIST 3** | not read |
+| AF_OS2 `{4\|9, 1, 0, ...}` | AFOS2 has a pr_sysctl on a third, type-0 protosw: **61 LIPCCTL_INETVER** (the 12-byte version), **60 LIPCCTL_INETCFG** with knobs 62-65 (its socket sizes) [OBS; OBS-RE: AFOS2.SYS] | 45; wrong namelen -> 20; protocol 1/2 -> 42 |
+| route `{4, 39, 0, ...}` | namelen must be 3; **NET_RT_DUMP 1, NET_RT_FLAGS 2, NET_RT_IFLIST 3**; newp non-NULL -> EPERM | EINVAL |
 
 The INETCFG sub-names are `INETCFG.EXE`'s knobs, header names in `H/NETINET/tcp_var.h`, `udp_var.h`,
 `ip_var.h`, `icmp_var.h` [DOC-IBM]; accepted: 4, 7-19, 32-34, 42-48, 50, 74; the rest of 0-32h ->
 EINVAL [OBS-RE]. Each knob's value layout is not read.
+
+**Route records** [OBS-RE: AFINETK.SYS rt_msg2, sysctl_dumpentry; OBS]: the size query answers the size
+needed x 11/10; a record whose header or any sockaddr does not fit the remaining buffer exactly has
+**its msglen, version and type (bytes 0-3) left unwritten**, and IBM keeps writing record headers past
+the end of a short buffer while reporting success; `rtm_inits` and the name past its NUL are never
+written; in NET_RT_FLAGS each record's flags are a per-entry byte, not the route's RTF bits; an ARP
+entry's gateway is an AF_LINK sockaddr with name length 3 and the MAC after it.
 
 ### 12.3 Routing socket messages (PF_ROUTE output)
 
