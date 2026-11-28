@@ -140,6 +140,12 @@ These appear in the report record's `fHandlerFlags` field. An application may on
 
 ## The report record [DOC-IBM `bsexcpt.h:309`]
 
+**`EH_SIGFTERM` cannot be refused.** When a report carries `EH_SIGFTERM`, a handler that returns
+`XCPT_CONTINUE_EXECUTION` is treated as having returned `XCPT_CONTINUE_SEARCH`, and the walk goes on
+to the next handler [OBS-RE: `DOSCALL1.DLL`'s ring-3 dispatcher walk]. The kernel sets the flag when
+the process is being terminated by a signal. The tell: a reimplementation that honours
+`XCPT_CONTINUE_EXECUTION` unconditionally makes such a process unkillable by its own handlers.
+
 ```c
 #define EXCEPTION_MAXIMUM_PARAMETERS 4
 
@@ -488,6 +494,15 @@ reaches the chain like any other. A transfer of control to address 0 faults the 
 c0000005` at `CS:EIP = 005b:00000000`, see "What `DosUnwindException` resumes" above].
 
 ### When no handler takes the fault [OBS-RE / OBS]
+
+**A non-fatal exception is not a death, and the handlers' edits stand.** When every handler
+returns `XCPT_CONTINUE_SEARCH` for an exception whose severity is not fatal (`0xC0000000`) and
+whose report is not `EH_NONCONTINUABLE`, `_xcptDefaultAction` restores the context and returns its
+`ctx_RegEax`: the thread continues. The context it restores is the record the dispatcher handed
+back through `DOS32EXCEPTIONCALLBACK`, so any change a handler made to it before declining is
+applied [OBS-RE: `os2krnl` SMP 14.104a, `_xcptDefaultAction` with `_xcptExceptionCallBack`'s copy
+of the records]. The tell: a reimplementation that resumes the saved register frame instead loses
+those edits.
 
 With no handler returning `XCPT_CONTINUE_EXECUTION`, and no `DosSetVec` vector that applies,
 `_xcptDefaultAction` runs. Unless a just-in-time debugger is registered (see below), it formats
