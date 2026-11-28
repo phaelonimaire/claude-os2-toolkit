@@ -100,6 +100,14 @@ TIDs are numbered per-process starting at 1 (the initial thread). PIDs are syste
 | 0x0C | `tib2_usMCCount` | `USHORT` | must-complete nesting count |
 | 0x0E | `tib2_fMCForceFlag` | `USHORT` | must-complete force flag |
 
+**Both version fields hold `0x14`.** IBM's `bsetib.h` declares `tib_version` and
+`tib2_version` without a value, so a reimplementation is tempted to invent one. The kernel's
+`_tkSetTIB`, which fills a thread's TIB on its first return to ring 3 (the first thread of a
+process included), stores `0x14` in both, and 0 in `tib2_usMCCount` and `tib2_fMCForceFlag`
+[OBS-RE - `os2krnl` SMP 14.104a, `_tkSetTIB` disassembly]. To check it on a running system,
+read the two fields from the blocks `DosGetInfoBlocks` returns. The tell: code that tests a
+TIB's version and rejects anything but the value IBM's kernel writes.
+
 **`tib_ordinal` is not the thread ID, although its name suggests it is.** IBM's reference
 text gives it only as "thread ordinal number" [DOC-IBM]. The kernel's `_tkSetTIB`, which
 fills the TIB on the thread's first return to ring 3, writes `tib2_ultid` from the word at
