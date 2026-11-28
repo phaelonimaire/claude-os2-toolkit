@@ -301,16 +301,26 @@ run), `EIP` = the return address, and `CS`, `SS` and `EFLAGS` as they were at th
 `_xcptUnwindDispatcher` then replaces exactly one field - `ctx_RegEip` = `pTargetIP` - and
 resumes that context through `DOS32EXCEPTIONCALLBACK`, both for a registration-record target and
 for `END_OF_CHAIN` (`-1`) [OBS-RE: the dispatcher]. At `pTargetIP` the caller's general
-registers, `EBP`, post-call `ESP` and arithmetic flags are therefore intact and `EAX` is 0 -
-which is what a C runtime `longjmp` built on this call depends on, since it reads its `jmp_buf`
-through `EBP` at the target.
+registers, `EBP` and post-call `ESP` are therefore intact and `EAX` is 0 - which is what a C
+runtime `longjmp` built on this call depends on, since it reads its `jmp_buf` through `EBP` at
+the target. **The arithmetic flags are not the caller's**, although the entry saves them: its
+`pushf` runs before any instruction that changes the flags [OBS-RE: the entry's prologue], yet
+the target observed `AH = 0x46` (`ZF` and `PF` set) where the caller had `0x92` (measured, below;
+no other caller value was tried).
+Where between the saved context and the target the flags are replaced is not established.
 
-Measured for both target forms [OBS: WSeB CP2, 2026-09-17 - a 32-bit program seeds
+Measured for both target forms, a registration record and `END_OF_CHAIN` [OBS: WSeB 4.50,
+two runs 2026-09-29 and six runs 2026-11-28 on a fresh install - a 32-bit program seeds
 `EBX`/`ECX`/`EDX`/`ESI`/`EDI` with distinct values and the flags with `mov al,0x7F; add al,1`
 (`AH = 0x92`), records its `EBP` and pre-call `ESP`, calls `DosUnwindException(phandler, T,
-NULL)`, and at `T` recovers `AH` with `LAHF`]: all five registers, `EBP`, `ESP` and `AH` were
-the caller's, `EAX` was 0, and the call did not return. Only the `LAHF` flags
-(`SF`/`ZF`/`AF`/`PF`/`CF`) were observed; `DF`, `IF` and `OF` at the target were not.
+NULL)`, and at `T` stores `EAX` and then recovers `AH` with `LAHF`]: all five registers, `EBP`
+and `ESP` were the caller's, `EAX` was 0, the call did not return, and `AH` was `0x46` in every
+run, not the caller's `0x92`. Only the `LAHF` flags (`SF`/`ZF`/`AF`/`PF`/`CF`) were observed;
+`DF`, `IF` and `OF` at the target were not.
+
+*The trap:* reading the entry's `pushf` and concluding the flags survive. A `longjmp` that
+relies on flags across the jump is wrong on OS/2, and a reimplementation that resumes the saved
+`EFLAGS` differs from IBM's observed behaviour.
 
 **Each handler being unwound is given that same context**, not one of its own, together with the
 unwind report. With `pERepRec = NULL` the report is synthesised: `ExceptionNum = XCPT_UNWIND`
