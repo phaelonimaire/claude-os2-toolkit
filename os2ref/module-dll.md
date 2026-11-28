@@ -122,6 +122,20 @@ The 16-bit predecessor took the same argument order - an object-name buffer (ret
 length, the module-name string, and the returned handle - under the OS/2 1.x name (see "Naming"
 below). [DOC - Control Program reference `DosLoadModule` stub.]
 
+**An import the target module lacks does not fail the load.** `DosLoadModule`'s documented
+return list includes 127 and 182, which suggests that a DLL importing a name or ordinal its target
+does not export is refused. It is not: the loader resolves a fixup only when it applies it, so the
+DLL loads (`DosLoadModule` returns 0) as long as nothing touches the page (LX) or the load-on-call
+segment (NE) holding that fixup. When the fixup is first applied - for example by the DLL's own
+initialization calling the missing entry - the process is ended with `codeTerminate`
+`TC_HARDERROR` and `codeResult` 14, and `POPUPLOG.OS2` records a `SYS2070` line naming the
+importer, the target module and the entry, with 127. `DosError(FERR_DISABLEHARDERR)` does not
+change this. A target module that cannot be found at all still fails the load. [OBS - OS/2 Warp
+Server for e-business 4.50, revision 14.089 SMP; an LX and an NE test DLL each importing an entry
+its target lacks, loaded by `DosLoadModule` with the missing entry used during initialization and,
+separately, never used.] The tell: a reimplementation that resolves every import eagerly and
+returns 127 or 182 from the load, where IBM's loads and fails later.
+
 ### `DosFreeModule` [DOC-IBM]
 
 ```c
