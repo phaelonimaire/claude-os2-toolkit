@@ -71,9 +71,18 @@ device header [OBS-RE].
 
 `IFNET$` has no IOCtl and no ring-3 opener [OBS-RE]. DEINSTALL (14h) is what the kernel sends an
 installed character device when a later `DEVICE=` driver declares the same name: `IFNET$` agrees to be
-replaced and remembers it. The flag is cleared again when AF_INET registers (section 3) and is what IDC
-AX 6 returns (section 5) [OBS-RE]; read as "another IFNET$ provider displaced this one, and no AF_INET
-has registered since" [INF]. No caller of IDC 6 was found.
+replaced. **The "displaced" flag is set from load**, not only by DEINSTALL [OBS-RE: SOCKETSK.SYS data
+word 0159h (object 1) is 0001h in the load image]:
+
+- writers: IFNET$'s 14h arm sets it to 1 (object 2 at 6496h); IDC 5 with domain 2 (AF_INET) clears it
+  (object 2 at 099Eh); a second IFNET$-shaped routine at object 2 07D7h also clears it (at 0831h), and
+  no fixup or near-call immediate references that routine [OBS-RE];
+- readers: IDC AX 6 (section 5, object 2 at 650Eh), and CALL_INIT's path (object 3 at 7F05h), which
+  passes 19h to an allocator at object 3 7E40h when the flag is set and the word at data 01A2h when it
+  is clear [OBS-RE; what 7E40h allocates and what 01A2h holds are not read].
+
+So IDC 6 answers 1 from load until AF_INET registers, and again after an honoured DEINSTALL. It does
+not mean "another IFNET$ provider displaced this one". No caller of IDC 6 was found.
 
 **Who opens what** [OBS-RE]: `INET$` - TCPIP32, CNTRL, SLIP, PPP, INETDBG (ring 3), TCPBEUI (ring 3
 at its init, then ring 0 through the returned entries), AFOS2 and AFINETK (AttachDD); `AFINET$` -
@@ -287,8 +296,28 @@ falls through to `retf` - so AX 99 returns 92 and AX 0 returns FFF9h. It does no
 (compared signed) or at or above 2Dh returns **AX = FFFFh** before anything is written - no slot, no
 count, IFNET$'s flag untouched.
 
-The order of the stacked arguments as the dispatcher reads them, and AX after IDC 4, are not
-established.
+**Where the arguments are** [OBS-RE: SOCKETSK.SYS object 2 at 64A5h-6524h; AFOS2.SYS object 2 at 0406h,
+AFINETK.SYS object 2 at 1DFEh]: the entry does `mov bp,sp` with nothing pushed and reads `[bp+16h]`,
+`[bp+18h]`, `[bp+1Ah]` - the first argument is 16h above SP at the entry, and the first argument is the
+lowest. IBM's callers call through a wrapper that pushes BP, DI, SI, BX, CX, ES and DS (0Eh bytes)
+before the far call, so their own caller's arguments land there: 4 (the wrapper's far return) + 0Eh +
+4 (the entry's far return). A caller that pushes its words directly above the far call is read 12h
+bytes too low - for IDC 5 the domain comes from a saved register, and a selector-sized value is out
+of range (FFFFh). The tell: IDC 5 answering FFFFh to a domain the caller knows is valid. Measured on
+WSeB through a ring-0 caller built in that frame shape: IDC 5 domain 2 answers 82h [OBS].
+
+**IDC 4's packet status** [OBS-RE: SOCKETSK.SYS object 2 at 19C5h; object 3 at F0D9h, EF51h, EA10h,
+F3ADh, F0F9h]: success **ORs** the Done bit into the status the caller left there - the 69h body
+(object 2 at 19C5h) and the dispatcher after every handler (object 3 at F0D9h) - while an error is
+stored whole: 8103h for a category other than 0Bh (EF51h, before the OR), for a function with no
+handler (EA10h, F3ADh) and for a gated function before CALL_INIT (F0F9h). A socket call's error goes
+to the block's err slot, and the status only gets Done. Measured on WSeB with the status pre-loaded
+with EEEEh: 69h, 40h and 56h come back EFEEh, and 68h (no handler) comes back 8103h [OBS]. A caller
+that zeroes the status first cannot tell the OR from a store. Not read: the case bodies of object 3's
+F0E2h jump tables (C0h-C6h, 32h-3Fh) and the other socket handlers; all return through F0D9h's OR,
+but whether any also stores its own status is not established.
+
+AX after IDC 4 is not established.
 
 **The ring-0 libraries** [DOC-IBM: Toolkit `SAMPLES/TCPIPTK/R0LIB32/readme`; OBS-RE: the library object
 code]: `r0lib32.lib`'s `sock_init()` does AttachDD INET$ and IDC 7; each call then builds **exactly the
