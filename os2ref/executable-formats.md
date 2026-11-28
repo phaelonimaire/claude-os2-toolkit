@@ -750,6 +750,21 @@ a 1-byte **count** (0 terminates the table) and a 1-byte **segment indicator**:
 
 [DOC - NE format description "ENTRY TABLE"; the movable count is `ne_cmovent`, `newexe.h`]
 
+**What the "uses global/shared data" flag (0x02) makes the loader do: it edits entry prologues.**
+The format descriptions name the flag but not its effect, so it reads like a hint nothing acts on.
+IBM's kernel acts on it: each time it loads an NE code segment's bytes (a whole-segment load,
+after relocations, or an unstaged single-page load, with later page reads replaying the same edit),
+it walks that segment's entries. An entry qualifies if it is exported (flag 0x01) and, in a library
+(`ne_flags` LIBRARYMOD), also flagged 0x02; in a program, exported is enough. If a qualifying entry's
+first three bytes are IBM's prologue `push ds; pop ax; nop` (`1E 58 90`) or `mov ax,ds; nop`
+(`8C D8 90`), they become `mov ax, <sel>` (`B8` and the word), `<sel>` being the module's automatic
+data segment's selector; nothing else in the entry changes. A fault while editing fails the load
+with 193. There is no test of SINGLEDATA, and the edit is made only for NE modules, not LX.
+[OBS-RE - `os2krnl` SMP 14.104a, `_ldrEditProLog`, called from `ldrLoadSegment` and `_ldrSegment`.]
+To check it: dump an NE DLL's exported entry before and after load (a kernel debugger's memory
+display), or disassemble `_ldrEditProLog`. The tell: a 16-bit DLL entry that works on IBM's system
+but reaches the caller's data segment instead of its own on a reimplementation.
+
 ### 3.6 Resident / Non-Resident Name Tables, Module Reference, Imported Names [DOC]
 
 - **Resident Name Table** - length-prefixed strings, each followed by a 2-byte ordinal (an index
