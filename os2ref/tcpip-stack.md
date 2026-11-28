@@ -1017,7 +1017,23 @@ entry's gateway is an AF_LINK sockaddr with name length 3 and the MAC after it.
 - In NET_RT dump records ARP entries carry the old ARP `ATF_*` bits in `rtm_flags` (8 published, 4
   permanent), the OS/2-only 16-byte `rtm_name` holds the interface name, and `rmx_expire` is printed by
   `ARP -a` as minutes [OBS-RE].
-- Which messages the stack generates itself (RTM_MISS, RTM_IFINFO ...) is not established.
+- **The answer to a write** [OBS; OBS-RE: AFINETK.SYS route_output]: a short message or one whose
+  `rtm_msglen` differs from the write length -> EINVAL with nothing delivered; otherwise every routing
+  socket gets a copy (filtered by the protocol given to `socket(39, 3, p)`; with SO_USELOOPBACK off
+  the writer is skipped, and nothing is delivered if it is the only routing socket; a copy that does
+  not fit the receive buffer is dropped). RTM_ADD/CHANGE/LOCK return the message with RTF_DONE;
+  DELETE and GET return the route's own key, flags, metrics and mask (interface and `rtm_index` only
+  when asked). **`rtm_pid` is never filled in** - the writer's value comes back as written. Each copy
+  is **36 bytes longer than `rtm_msglen`** (stale kernel bytes); FIONREAD counts 2 bytes more per
+  message. A message of 236 bytes or more reaches a ring-0 breakpoint in AFINETK [OBS-RE; not run].
+- **What the stack announces** [OBS]: adding an address gives RTM_NEWADDR then RTM_ADD, deleting it
+  RTM_DELETE then RTM_DELADDR (also for SIOCSIFADDR/SIOCSIFNETMASK, which remove and re-add the
+  address's route); RTM_LOSING about 70 s into an unanswered TCP connect; RTM_REDIRECT for an ICMP
+  redirect. **RTM_IFINFO** comes from interface up/down inside SIOCSIFFLAGS, *before* the new flag word
+  is stored, so it carries the old flags with only IFF_UP changed [OBS; OBS-RE]. SIOCADDRT/SIOCDELRT,
+  the route flushes and ARP's own entries announce nothing.
+- **Interface index**: routing messages, the NET_RT dump and IFLIST records and SIOCGIFCONF number the
+  interfaces lan0 = 1, lan1-lan7 = 2-8, lo = 9; only SIOSTATIF and SIOSTATAT use lan0 = 0, lo = 9 [OBS].
 
 ---
 
