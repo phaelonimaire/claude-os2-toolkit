@@ -412,7 +412,8 @@ therefore gets the `CS` and `SS` it put in the record.
 
 ### What a trap is reported as [OBS-RE]
 
-`ExceptionAddress` is the **linear address of the faulting instruction**. It is the client
+`ExceptionAddress` is the **linear address of the faulting instruction** (for the trap-class
+breakpoint and an x87 error, see "Floating-point and breakpoint exceptions" below). It is the client
 `EIP` for the flat code selector, and `_SELVirtToLin(EIP, CS)` for any other selector. It is not
 the address of the data that could not be reached [OBS-RE: `_XCPTBuildR3DispatcherStack`;
 [DOC-IBM] `cp2.txt` "XCPT_ACCESS_VIOLATION": *"The ExceptionAddress field in the
@@ -464,6 +465,60 @@ The UNI run's own capture was overwritten by the SMP run; it can be re-measured 
 For a **selector fault**, the error code the CPU pushes is the selector with its RPL bits
 cleared (index and TI bit) [x86 architecture]. That value is what `ExceptionInfo[1]` carries, next
 to `XCPT_SPACE_ACCESS`.
+
+### Floating-point and breakpoint exceptions [OBS-RE / OBS]
+
+**The trap.** OS/2 reports these differently from an ordinary fault, so a handler that assumes
+"`ExceptionAddress` is the instruction that failed" mis-steps on all three.
+
+**An x87 error (trap 16).**
+- The kernel's NPX error handler reads the status and control words and takes the pending bits
+  as status AND NOT control, using the whole 16-bit words. The lowest set bit wins: invalid
+  operation, denormal, zero divide, overflow, underflow, precision, in that order. They map to
+  `XCPT_FLOAT_INVALID_OPERATION`, `_DENORMAL_OPERAND`, `_DIVIDE_BY_ZERO`, `_OVERFLOW`, `_UNDERFLOW`
+  and `_INEXACT_RESULT`. Invalid operation with the stack-fault bit (status bit 6) set is
+  `XCPT_FLOAT_STACK_CHECK` instead. If none of bits 0-5 is pending, the answer stays
+  `XCPT_FLOAT_INVALID_OPERATION`. With nothing pending at all, the bit scan's result is undefined
+  and so is the answer [OBS-RE: `NPX_Error_Handler` and its code table, SMP kernel 14.104a].
+- The report is continuable and has no parameters. `ExceptionAddress` is the client `CS:EIP`,
+  which is the waiting instruction that detected the error, not the one that produced it; that
+  one is only in the context's `FIP` [OBS-RE: `_XCPTBuildR3DispatcherStack`]. Measured: `fld1`,
+  `fldz`, `fdivp` with the zero-divide exception unmasked, then `fwait`, gives
+  `XCPT_FLOAT_DIVIDE_BY_ZERO` at the `fwait`, with `EIP` the same and no parameters [OBS: WSeB
+  4.50, kernel revision 14.089, a 32-bit program with one handler, 2026-11-30].
+- For the seven `XCPT_FLOAT_*` codes only, the context adds `CONTEXT_FLOATING_POINT` (8) to the
+  usual 7. The section is a 108-byte `FNSAVE` image taken before the kernel clears the exception,
+  so it keeps the exception bits and the unchanged control word. Because `FNSAVE` reinitialises
+  the FPU, the handler runs on a fresh x87 (control word `0x37F`, everything masked). The image
+  is `FNSAVE`'s even on processors with `FXSAVE`: no `MXCSR`, no XMM [OBS-RE: `_xcptQueryFPState`;
+  the reinitialisation is `FNSAVE`'s architectural behaviour].
+- On `XCPT_CONTINUE_EXECUTION` the section is restored last, in ring 3, by DOSCALL1's
+  `DOS32R3FRESTOR` (`frstor`), from whatever the handler left in it. Execution resumes at
+  `ctx_RegEip`, by default the detecting instruction, which runs again. Nothing on this path
+  clears the exception bits: a handler that continues without clearing them (or masking them)
+  reloads the pending error and takes the same exception again [OBS-RE: `_xcptRestoreFPState`].
+
+**An SSE floating-point exception.** The kernel enables `FXSAVE`/SSE (`CR4.OSFXSR`) but never
+sets `CR4.OSXMMEXCPT`, so an unmasked SIMD floating-point exception raises the invalid-opcode trap
+instead [OBS-RE: every `mov cr4` site of the SMP kernel 14.104a]. It is reported as
+`XCPT_ILLEGAL_INSTRUCTION` (0xC000001C), no parameters, at the SSE instruction. `MXCSR` is never
+examined, and there is no `MXCSR` to `XCPT_FLOAT_*` mapping. Measured: `divss` by zero with
+`MXCSR` `0x1D80` (zero-divide unmasked) gives `XCPT_ILLEGAL_INSTRUCTION` at the `divss` [OBS: same
+run].
+
+**A breakpoint.** `int3` (`CC`) and `int 3` (`CD 03`) both give `XCPT_BREAKPOINT` (0xC000009F)
+with no parameters. `ExceptionAddress` and the context's `EIP` are both the address **after** the
+breakpoint instruction, +1 and +2 [OBS: same run]. The processor reports the breakpoint as a trap,
+after the instruction, and OS/2 passes that address through.
+
+**How to verify.** Run a 32-bit program that registers one handler, records the report and
+context, and continues past each trigger: the two breakpoint forms; an `fdivp` by zero followed
+by `fwait`, under a control word with the zero-divide mask clear; and `divss` by zero after
+`ldmxcsr` with the zero-divide mask clear. Compare `ExceptionAddress` with each trigger's offset.
+
+**The tell.** A handler that takes `ExceptionAddress` as the breakpoint instruction itself is off
+by the instruction's length, and one that takes it as the failing x87 instruction is looking at
+the next waiting one [INF: from the measurements above].
 
 ### Faults on a 16:16 pointer [OBS-RE / OBS]
 
