@@ -1423,6 +1423,39 @@ block. The VIO router tests that flag on every VIO call and **blocks the call on
 until the next toggle, so a paused session's screen output stops while its keyboard calls do not.
 The next key ends the pause and is discarded by the driver.
 
+#### Logical keyboards: `KbdOpen`, the handle check, `KbdGetFocus`'s bind `[OBS-RE]`
+
+**The trap.** The reference pages list 439, 440, 441, 445 and 449 for the logical-keyboard calls but say
+little about what produces each, and they say `KbdOpen` and `KbdClose` block while another thread has
+the keyboard focus. Read from WSeB 4.50's `DOSCALL1.DLL` keyboard router and the `KBD$` driver:
+
+- **`KbdOpen`** opens `KBD$` with `DosOpen`; the new file handle *is* the logical keyboard's handle
+  (`hkbd`), so a program may use it as a `KBD$` file handle (for example with `DosDevIOCtl` category
+  4). If that open fails with 4 (`ERROR_TOO_MANY_OPEN_FILES`) the call answers **440**. It then asks
+  the driver to create the logical keyboard (category 4, function 5Dh, with the handle and the
+  process code page); if that fails, the handle is closed again and the call answers **441**.
+- **The handle check** runs in every keyboard call but `KbdOpen`, after the bracket above:
+  - handle 0 passes;
+  - the handle holding the bond passes when the bond is active, and for `KbdClose` or `KbdGetFocus`
+    in any case; otherwise **445**;
+  - any other handle passes only if `DosQueryHType` reports a device handle, and only for `KbdClose`
+    and `KbdGetFocus` (otherwise **445**); a handle that is not a device handle answers **439**.
+- **`KbdGetFocus(h)`** records `h` as the bond, then asks the driver to bind it (category 4, function
+  57h). The driver looks for a logical keyboard with that handle *and* the calling process; when it
+  finds none (a `KBD$` handle the process opened itself with `DosOpen`, say) the bind fails, the bond
+  is cleared and the call answers **449**.
+- **No wait on the focus.** `KbdOpen` and `KbdClose` wait only on the session's keyboard lock, not on
+  another thread's focus; a call from another *process* while one holds the focus answers 447 (the
+  bracket's step 1).
+
+**How to verify.** Disassemble the keyboard router in `DOSCALL1.DLL` (`BKSMAIN` and the handle-check
+routine it calls for every function but Open) and the `KBD$` driver's function 57h (its search of the
+logical-keyboard chain by handle and process). On a running system, `KbdGetFocus` on a handle from
+`DosOpen("KBD$")` is the cheapest of these to provoke.
+
+**The tell.** A logical-keyboard program that also issues `DosDevIOCtl` on its `hkbd` relies on the
+handle being a real `KBD$` file handle; an implementation that hands out tokens instead breaks it.
+
 #### `KbdClose` `[OBS-RE]`
 
 If the handle holds the focus, the focus is freed first (its error, if any, is returned). Then,
