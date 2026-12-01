@@ -1246,7 +1246,7 @@ IBM's, from the symbol files.
 | `KbdStringIn` | **376**, **447** | buffer length above 255; the session lock busy |
 | `KbdGetFocus` | **446 at once** | any focus is already active in the session - whatever IOWait says. The page says the caller waits for the bond. IOWait only governs the lock. `[OBS]` 2026-10-13 (Warp 4.50, four boots): a second process of a full-screen session called `KbdGetFocus(IO_WAIT, 0)` while the first held the focus for 5 s more, and got 446 after 0 ms. |
 | `KbdGetFocus` | **375**, **449** | bad IOWait; the driver refused the bond |
-| `KbdFreeFocus` | **439** | a focus is active but this handle is not the bonded one (the page lists 445, which the binary gives only when no focus exists) |
+| `KbdFreeFocus` | **445**, **439** | 445 for a logical-keyboard handle that does not hold the bond, whether or not another handle does: the handle check refuses it before the call's own test `[OBS]` (WSeB 4.50, a full-screen session). 439 is the call's own test, reached only by a handle that passes the check - handle 0 while another handle holds the bond `[OBS-RE]`, not measured (see "Logical keyboards" below) |
 | `KbdSynch` | **504**, **375**, **447** - never **121** | 504 to any caller outside the registered replacement subsystem's code (tested first); a timeout is 447. The page lists 0 and 121, and states the IOWait sense the other way round (the binary: 1 = no wait, like every other `Kbd*` call). |
 | `KbdClose` | **0** even if the driver's DestroyKbd fails | see "KbdClose" below |
 | `KbdGetHWID` | **373** for a length of 1-3 | and 4 is written into the caller's length word |
