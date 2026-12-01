@@ -74,6 +74,25 @@ ULONG result)` (`bsedos.h:101`), which never returns to the caller. Presentation
 return other types (a `BOOL`, an `HWND`, an `HPS`, an `MRESULT`) rather than an `APIRET`; the linkage
 (`APIENTRY`/`EXPENTRY` = `_System`) is unchanged.
 
+## Plain `char` is unsigned [OBS]
+
+**The trap.** IBM's `os2def.h` types `BYTE` as plain `char` (`typedef char BYTE;`, `os2def.h:102`) [DOC-IBM], and OS/2
+source treats a `BYTE`, a `CHAR` or a plain `char` as 0-255. That holds because both OS/2 compilers make plain `char`
+unsigned by default. A compiler whose plain `char` is signed (gcc on x86, by default) turns a byte of `0xEE` into
+-18, which prints as `FFFFFFEE`.
+
+- Open Watcom: its compiler's option help lists `-j` as "change char default from unsigned to signed"; a probe
+  `char c = (char)0xEE; return c;` built with `wcc386` loads `0xEE` with no sign extension [OBS: Open Watcom 1.9,
+  2026-12-01].
+- IBM C/C++ (`icc`): a probe printing `(int)(char)0xEE` prints 238 [OBS: the `icc` shipped on a WSeB 4.50 install,
+  2026-12-01].
+
+**How to verify.** Build `printf("%d\n", (int)(char)0xEE);` with the compiler in question and run it: 238 is
+unsigned, -18 signed.
+
+**The tell.** Byte values printing as `FFFFFFxx`, or comparisons against `0x80`-`0xFF` constants failing, in OS/2
+code built with another compiler. gcc's `-funsigned-char` gives OS/2's behaviour [INF: gcc's documented option].
+
 ## `EXPENTRY` vs `APIENTRY` [DOC-IBM]
 
 `EXPENTRY` and `APIENTRY` both expand to `_System` (`os2def.h:45-46`), so they are identical at the
