@@ -1238,6 +1238,19 @@ IBM's, from the symbol files.
    session's call goes to the PM VIO-window module's console entries instead of `KBD$`; if that
    module cannot be loaded the call answers **500**. `[OBS-RE]`
 
+**Who registers a replacement subsystem, on WSeB 4.50** `[OBS-RE]`. A search of every import and every name
+string in an installed WSeB tree (checked against `VioWrtTTY`'s many import sites) finds two shipped users and
+nothing in the base system: TCP/IP's telnet session helper (`TELNETDC.EXE`) calls `VioRegister` with the
+negotiated terminal type as the module name, entry `_VIDEOROUTER` and mask `0x003FF9A0` (every call that changes
+the screen), falling back to module `DUMB` with `0x00004000` (`VioWrtTTY` only), and later `VioDeRegister` from the
+same process; the bidirectional-language display handler (`BDBVH.DLL`) calls `MouRegister("bdbvh",
+"_PrivateMouFunc", 0x00020010)` (`MouReadEventQue` and `MouGetPtrPos`), whose entry handles those two indexes and
+returns 0 or -1, and `MouDeRegister` on its other path. Nothing calls `KbdRegister` or `VioGlobalReg`. The calls
+are 16-bit only: `KBDCALLS` 8/20, `MOUCALLS` 24/14 and `VIOCALLS` 45/6/70 forward to `DOSCALLS` 752/764, 741/731
+and 813/775/838 ([DOC-IBM] Toolkit `bseord.h` for the module ordinals), and no 32-bit form exists, as IBM said in
+advance ([DOC-IBM] DevCon vol. 12 `devcon3.txt`, the migration notes). Who may deregister, and what one
+registration per session means for VIO: `session-manager.md`, beside `KBDDEREGISTER`'s entitlement rule.
+
 #### Returns the binary gives that the reference pages do not list (or list differently)
 
 | call | return | when |

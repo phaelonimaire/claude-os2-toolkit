@@ -638,6 +638,32 @@ record must be reachable from a process other than the registrant. It then calls
 zeroes, in this order, `+0x86`, `+0x84`, `+0x9e`, `+0x9c`, plus the two instance
 cells holding the resolved entry point.
 
+**`MOUDEREGISTER` has the same shape, `VIODEREGISTER` does not** `[OBS-RE]`.
+`MOUDEREGISTER` also accepts the registrant (`record+0x02`) or the session's
+owner (`SGCB+0x0c`), and answers 416 `ERROR_MOUSE_DEREGISTER` otherwise.
+`VIODEREGISTER` accepts only the registrant (`record+0x1a == _CurrentPID`), with
+no owner arm: anyone else gets 404 `ERROR_VIO_DEREGISTER`, or 430 when the caller
+is in screen group 3; a detached caller (`procTYPE` 4) gets 465 and any other
+non-zero `procTYPE` 494. The books say only the registering process may
+deregister in all three families; the binary is wider for the keyboard and the
+mouse only.
+
+**One VIO registration per session, resolved per process** `[OBS-RE]`.
+`VIOREGISTER` registers only while both mask dwords (`+0x34`, `+0x38`) are zero,
+so a second `VioRegister` in a session that already has one registers nothing
+(the code it returns was not read). On success it bumps the registration count
+(`+0x44`) and resolves the module and entry into the registering process's own
+instance cells. Every other process resolves them lazily: when the session's
+count differs from the count the process cached, the VIO router loads the module
+and resolves the entry into that process's cells before dispatching, so the
+vector is per process while the masks and the record are per session.
+
+**When the registrant ends without deregistering** `[OBS-RE]`, partly unknown.
+`VIOREGISTER` adds an exit-list routine (`DosExitList`); what its body does was
+not read. For the keyboard and the mouse no exit routine tied to the
+registration is established. A program that relies on either behaviour should
+measure it.
+
 ### `ROUTER`'s dispatch test, and the 16-bit shift inside it
 
 `ROUTER` (obj4+0x2326) is the shared keyboard/mouse dispatcher; bit `0x100` of
