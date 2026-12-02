@@ -168,9 +168,10 @@ exceptions raised with `DosRaiseException` are not bound by that limit. [DOC-IBM
 ## The context record [DOC-IBM `bsexcpt.h:229`]
 
 `CONTEXTRECORD` (`struct _CONTEXT`) holds the thread's machine state. Which portions are
-valid is controlled by the leading `ContextFlags` field; only the flagged portions are
-returned when capturing state, and only the flagged portions are restored when a handler
-continues execution.
+valid is controlled by the leading `ContextFlags` field when the record comes with an
+exception; only the flagged portions are restored when a handler continues execution.
+`DosQueryThreadContext` is different: its `level` argument, not `ContextFlags`, selects what
+it captures (below).
 
 | `ContextFlags` bit | Value | Registers covered |
 |---|---|---|
@@ -192,6 +193,37 @@ Field layout (fields are `ULONG` unless noted) [DOC-IBM `bsexcpt.h:229-291`]:
 
 `FPREG` is a packed coprocessor stack-register element: `ULONG losig; ULONG hisig; USHORT
 signexp;` [DOC-IBM `bsexcpt.h:218`].
+
+### What `DosQueryThreadContext` checks and fills `[OBS-RE]`
+
+**The trap.** IBM's page says the call reads the context of "a suspended thread", and the
+record's `ContextFlags` looks like the selector of what is returned. Neither is how the call
+behaves. Read from WSeB 4.50's SMP kernel:
+
+- **The checks, in order:** the thread ID must be 1...0x1000, not the caller's own, and a
+  thread of the caller's process, else **309** (`ERROR_INVALID_THREADID`); the thread must not
+  be ready or running, else **90** (`ERROR_NOT_FROZEN`) - so a thread blocked in a wait, or
+  created suspended, can be queried without `DosSuspendThread`; then a NULL record pointer, or a
+  `level` outside 1...0xF, gives **87**. The state check comes before the pointer and level
+  checks.
+- **`level` selects the sections**, as the `CONTEXT_*` bits: 1 control (`EBP`, `EIP`, `CS`,
+  `EFLAGS`, `ESP`, `SS`), 2 integer, 4 segments, 8 floating point. Only the selected sections
+  are written; **`ContextFlags` is neither read nor written**, so a caller that sets it to 3 and
+  passes level 1 gets the control section only.
+- **The values** come from the thread's saved ring-3 frame, without a lock (the target is
+  required to be stopped).
+- **The floating-point section** is the 108-byte `FSAVE` layout, written at record offset 4
+  (`ctx_env`, then `ctx_stack`).
+- **Writing the record:** the sections are copied out in the order floating point, segments,
+  integer, control; a copy that faults answers **115** (`ERROR_PROTECTION_VIOLATION`) without
+  trapping the caller, so a record can be left partly written.
+
+**How to verify.** Query a thread blocked in `DosSleep` without suspending it (0), a running
+thread (90), and a level-1 query with `ContextFlags` preset to a marker (the marker survives).
+
+**The tell.** A port that calls `DosQueryThreadContext(tid, CONTEXT_CONTROL, &ctx)` to sample
+another thread's `EIP` (profilers, crash reporters) depends on the level choosing the section
+and on a stopped thread being enough.
 
 ## Exception numbering [DOC-IBM `bsexcpt.h:67`]
 
