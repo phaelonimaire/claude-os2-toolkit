@@ -405,10 +405,35 @@ gate sites, exhaustive]:
 | 7A | CALL_20 | none | a no-op |
 | 7C | WASCANCEL | | socket >= 8000h or unknown -> slot 0 = 1; 0 only while a so_cancel is pending on the socket, else 1; through the IOCtl path the answer is not written back; no caller found [OBS] |
 | C0-C6 | the SLIP set (`struct slpacket`) | | enabled only after AF_INET registered SLIP handlers; 8103h otherwise |
-| F0, F1, F3 | debug buffer calls | | INETDBG |
+| F0, F1, F3 | debug flags and trace buffer (CALL_GETDBGBUF, CALL_SETDBGFLAG, CALL_FREEDBGMEM) | F1 `[expr, flags, 0, 0]`; F0 packed `{w len/count, flat dest, d 0, d 0}`; F3 `[-, 0, 0, 0]` | INETDBG `-f`, `-d`, `-r`; never an error; see below |
 | F2 | SELTOFLAT `[16:16 in, ..., err]` | | flat 0 -> slot 1 = -1, slot 2 = 14; else both 0 |
 | F4 | VERIFY `[ptr, mode, len, res, err]` | | bad -> slot 3 = -1, slot 4 = 14 |
 | FF | gate fetch | IOCtl parm | 6.1 |
+
+**The debug calls** [OBS-RE: SOCKETSK.SYS object 3 at EC01h (F1), ED02h (F0), EBA5h (F3), F690h (the
+expression parser), F8C0h (the buffer read); OBS: INETDBG and a probe on WSeB]:
+
+- **F1** sets the debug-flag word from an expression, or with a 0 pointer only answers it (slot 1). The names
+  are the `H/SYS/dprintf.h` `D_*` set - socket 1, sleep 2, afinet 4, afos2 8, tobuffer 800000h, tcpdebug 10h,
+  all FFFFFFh - matched case-insensitively **by prefix, in that order**: `s` is socket, `t` is tobuffer (not
+  tcpdebug), `tcp` is tcpdebug. Operators `&`, `|`, `~`, `(`; `)` is skipped. An unknown name, or the empty
+  string, is 0 - so `inetdbg -f` with no text turns tracing off. Measured: `afinet|afos2` gives Ch, `all&~t`
+  7FFFFFh, `bogus` 0. Setting tobuffer allocates a 64K-1 buffer if there is none; if that fails the bit is
+  dropped without an error.
+- **F0** copies the buffer out oldest-first and **does not consume it**; with socket tracing on it then writes
+  a two-line dump header into the buffer, so the header appears in the *next* dump. Before anything has been
+  written to a fresh buffer the count is not 0: it is `(0 - buffer address) & FFFFh` zero bytes (53248 on one
+  boot). After the buffer has wrapped, freed and been reallocated, an F0 with a nonzero length before the
+  first new write stopped the system (TRAP 000E in SOCKETS, CR2 0) [OBS].
+- **F3** frees the buffer **and sets the flags to 0** (`inetdbg -r` also turns tracing off). The "wrapped"
+  flag is never cleared.
+- Through DosDevIOCtl 0Bh, F0h and F1h are converted (section 7.1; F0 writes back the words at +0, +6 and +8
+  only) and F3h answers 8103h. The 16:16 converter turns a 0:0 pointer into whatever is on its stack, not into
+  a NULL, so IOCtl F1h with a 0:0 pointer does not act as a query.
+- Traces: with tobuffer set they go to the buffer; with it clear, to the UART at the port cell + 8 (default
+  cell 2F0h, so 2F8h; `/C:1` 3F0h), where no ring-3 program can read them. The `/F` switch on SOCKETSK's
+  `DEVICE=` line sets the flags to 00FFFFFFh at INIT and allocates no buffer, so nothing is traced until an
+  F1 makes one [OBS: a WSeB boot with `/F`].
 
 `H/genio.h` names a further set (4Ah/4Bh SETINET/GETINET, 5Ah, 5Fh, 60h, 65h-67h, 6Dh, 7Bh, 7Eh/7Fh
 ...) that **has no SOCKETSK slot** and answers as unassigned on the gate; several are `AFINET$` IOCtl
