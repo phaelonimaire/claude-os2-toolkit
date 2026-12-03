@@ -1069,4 +1069,8 @@ md5 `0a227adfb4d70da6e089f614c4f4c3d3`, imports `DOSCALLS`
 | 75 | VIOCHECKCHARTYPE | DOSCALLS.#843 |
 | 76 | XVIOGETCASTATE | DOSCALLS.#844 |
 
+Ordinals 72 and 75 reach one routine: `DOSCALL1.DLL` exports `#840` (`XVIOCHECKCHARTYPE`) and `#843`
+(`VIOCHECKCHARTYPE`) as call gates to the same address, object 4 offset `0x4287` [OBS-RE: DOSCALL1.DLL's LX entry
+table, WSeB 4.50, read 2026-12-03]. `XVIOCHECKCHARTYPE` is a second name for `VioCheckCharType`, not a different call.
+
 <!-- total forwarder entries: 241 -->
