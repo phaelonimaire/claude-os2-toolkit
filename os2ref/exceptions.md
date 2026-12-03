@@ -124,6 +124,26 @@ The handler returns a disposition (`ULONG`). [DOC-IBM]
 | `XCPT_CONTINUE_EXECUTION` | `0xFFFFFFFF` | Exception handled - resume the thread from the `CONTEXTRECORD`. |
 | `XCPT_CONTINUE_STOP` | `0x00716668` | Exception handled by a debugger (via `DosDebug`). |
 
+### Continuing what cannot be continued [DOC-IBM / OBS]
+
+**The trap.** IBM's guide says a handler must not continue a noncontinuable exception, and that "Returning
+XCPT_CONTINUE_EXECUTION causes an XCPT_NONCONTINUABLE_EXCEPTION exception to be raised" [DOC-IBM: *Control Program
+Programming Guide*, "Exception Handler Interface"]. That is not what the system does.
+
+**Measured** [OBS: WSeB 4.50, a 32-bit program with two handlers, 2026-12-03, two runs each]:
+
+- A noncontinuable exception (`DosRaiseException` of `0xE0001234` with `EH_NONCONTINUABLE`) whose newest handler
+  returns `XCPT_CONTINUE_EXECUTION`: the next-older handler is called with the **same** exception and the same flags,
+  and no `XCPT_NONCONTINUABLE_EXCEPTION` (`0xC0000024`) is raised. The answer counts as `XCPT_CONTINUE_SEARCH`. When
+  no handler takes it, the process ends through the default action (`XCPT_PROCESS_TERMINATE`, then the exit unwind).
+- During an unwind, a handler called with `EH_UNWINDING` that returns `XCPT_CONTINUE_EXECUTION` does not stop it: the
+  unwind goes on past that handler to its target.
+
+**How to verify.** Register two handlers; have the newer return `XCPT_CONTINUE_EXECUTION` for a raised exception
+flagged `EH_NONCONTINUABLE`; record the exception number the older one receives next.
+
+**The tell.** A handler written for the documented rule waits for `XCPT_NONCONTINUABLE_EXCEPTION` and never sees it.
+
 ## Handler flags - `fHandlerFlags` [DOC-IBM `bsexcpt.h:52`]
 
 These appear in the report record's `fHandlerFlags` field. An application may only *set*
