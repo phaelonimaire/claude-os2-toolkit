@@ -309,6 +309,16 @@ The `ExceptionInfo` access-code (violation) flags used above are: `XCPT_UNKNOWN_
 | `XCPT_ARRAY_BOUNDS_EXCEEDED` | `0xC0000093` |
 | `XCPT_B1NPX_ERRATA_02` | `0xC0010004` |
 
+**Which of the two an invalid opcode raises** `[OBS-RE]`. The trap leaves it to the
+kernel to choose between `XCPT_INVALID_LOCK_SEQUENCE` and `XCPT_ILLEGAL_INSTRUCTION`: on an
+invalid-opcode trap (6) from a program, the kernel reads the bytes at the faulting `CS:EIP`
+and raises `XCPT_INVALID_LOCK_SEQUENCE` when the **first** byte is `F0` (a `LOCK` prefix),
+`XCPT_ILLEGAL_INSTRUCTION` otherwise, with no `ExceptionInfo` parameters either way. Only the
+first byte is tested: a `LOCK` after another prefix (`66 F0 ...`) is an illegal instruction.
+Read from WSeB 4.50's SMP kernel; what it raises when those bytes cannot be read is not
+established. The trap: an emulator that answers by the `LOCK` prefix anywhere in the
+instruction, or by the processor's reason, reports a different exception than OS/2 does.
+
 ### Unwind and signal exceptions [DOC-IBM `bsexcpt.h:184`]
 
 | Constant | Value | `ExceptionInfo` |
