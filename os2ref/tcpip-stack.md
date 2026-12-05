@@ -1293,11 +1293,22 @@ With SO_SNDBUF at least the size [OBS]:
   accepted;
 - **65508** is accepted and lost: UDP output stores `ip_len = (short)(len + 28)`, which wraps to 0
   [OBS-RE];
-- **65535 -> EINVAL** (ip_len wraps below the header length [INF]);
-- **65507 to the wire, or to lan0's own address -> ENOBUFS (55)**, nothing sent (the fragmentation path
-  runs out of buffers [INF]); on lo it is accepted;
-- **loopback delivery stops somewhere between 20000 and 36864 bytes** whatever the receive buffer
-  (sendto still returns the size); the threshold was not measured;
+- **every length above 65508 -> EINVAL (22)**: UDP output's first test is a signed compare of the packet
+  length with FFE4h [OBS-RE: AFINETK.SYS object 3 at 27D59h]; it is not ip_len wrapping. Sampled 65509-65535
+  [OBS];
+- **65507 is not a size edge**: on a quiet stack it is accepted to lan0's own address and to the wire path.
+  ENOBUFS (55) appears only after earlier lost large datagrams have filled IP reassembly - `netstat -m`'s
+  reassembly mbufs rise and the free clusters fall, and both recover within 90 s [OBS]. So a large send
+  answering ENOBUFS says the buffer pool is low, not that the size is wrong;
+- **loopback delivery stops at 33256 bytes**: 33256 arrives, 33257 is lost (sendto still returns the size),
+  on lo and to lan0's own address alike [OBS]; 33264 = 22 x 1512 (lo's MTU less the IP header), so it fits a
+  22-fragment reassembly limit [INF, the reassembly code not read];
+- **the errors that come first** [OBS-RE: SOCKETSK.SYS sosend, object 3 at C4D4h-C556h; AFINETK.SYS UDP
+  output]: a socket shut down for sending -> EPIPE (32); a pending socket error is returned **and left set**,
+  so every later send gets it again; an unconnected socket sending with no address -> EDESTADDRREQ (39), at
+  every size [OBS]; then the length test above; then an address on a connected socket -> EISCONN (56); then
+  `in_pcbconnect`'s checks; and the datagram still goes through `ip_output`, which can refuse it (EACCES for
+  255.255.255.255 with SO_L_BROADCAST but not SO_BROADCAST, before any length handling);
 - IBM fragments on the wire (1473 bytes -> 2 fragments, 20000 -> 14).
 
 ### 15.3 Default socket buffers
