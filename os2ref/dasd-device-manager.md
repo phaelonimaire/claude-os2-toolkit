@@ -426,10 +426,5 @@ OS2DASD does not check for OS2LVM; without it, no fixed-disk letters appear.
 - **Strategy-2 detail** (the request formats and the scatter/gather descriptor, STORAGE 00495-00504)
   is summarised here, not transcribed.
 - **The run-time rediscover** (09h/6Ah) is described from the LVM side only.
-- ~~Whether the kernel sends 1Dh at boot or only at mount, and in what order relative to 22h, was
-  not traced.~~ Answered 2026-11-04 in section 4.5: 1Dh is sent at volume identification, after INIT's
-  0Fh/22h.
-- ~~Where the kernel's `VPB_ABOVE16M_ALLOWED` comes from.~~ Answered 2026-11-04 in section 4.5: 8/63h
-  Device Attributes bit 2, not `GDC_DD_16M`.
 - **The no-media 2-unit INIT**, and the A:/B: units when the machine has no diskette controller, were
   read from source, not observed.
