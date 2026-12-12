@@ -892,7 +892,7 @@ inserts a line above the call.
 - Is there anything here I "just knew"?
 - **Did I learn anything that isn't written down yet - including something
   that turned out to be absent, or an idea that didn't work?**
-- **Did I delete a claim I should have marked wrong instead?**
+- **Did I leave a wrong claim, a retraction block or a "replaces" line in place instead of rewriting it?**
 - If I touched an ABI struct, does it assert its size?
 - Did I make anything succeed that did not actually happen?
 - Did I route around a guard instead of reporting it?
