@@ -402,10 +402,9 @@ the `ulInfoLevel` argument (`bsedos.h:1536-1551`). The levels below reuse the
 `FIL_STANDARD`/`FIL_QUERYEASIZE`/`FIL_QUERYEASFROMLIST` values from Section 4, but the buffer shape
 differs by level. Every level always includes level-1 information for each entry.
 
-> **CORRECTED 2026-09-18.** This paragraph said *"The three EA-relevant levels"* and the table below
-> listed 1, 2 and 3. The find family's level gate admits **eight** values, and three of the five
-> missing ones carry EAs. Section 6.3 is the rest of the space; the table here is kept as the
-> documented core because it is the part IBM's books describe.
+The table below is the documented core - the three levels IBM's books describe - not the whole space:
+the find family's level gate admits **eight** values, and three of the five not listed here also carry
+EAs (section 6.3).
 
 | Level | Value | Result buffer format |
 |---|---|---|
