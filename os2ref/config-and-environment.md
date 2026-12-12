@@ -14,9 +14,9 @@ only - see the residual-uncertainty note below.
 OS/2 reads CONFIG.SYS **several times, looking for different statement types on each pass** - it does
 not execute the file top-to-bottom. A commonly-documented scan order:
 
-1. `PSD=` - **Platform Specific Driver** (SMP CPU/interrupt-controller bring-up; corrected 2026-08-02,
-   was wrongly glossed "protected-mode swapper device" with no source - see `drivers.md` "Platform
-   Specific Drivers (PSD) - SMP CPU/interrupt bring-up" for the full sourced mechanism)
+1. `PSD=` - **Platform Specific Driver** (SMP CPU/interrupt-controller bring-up, not a "protected-mode swapper
+   device" - see `drivers.md` "Platform Specific Drivers (PSD) - SMP CPU/interrupt bring-up" for the
+   sourced mechanism)
 2. `BASEDEV=` - base device drivers (`.SYS` / `.ADD` / `.DMD`; loaded by file extension, not
    appearance order)
 3. `DEVICE=` and `IFS=` - installable device drivers and file systems
@@ -27,34 +27,25 @@ not execute the file top-to-bottom. A commonly-documented scan order:
 group (`SET=` / `LIBPATH=` / `BEGINLIBPATH=` / `ENDLIBPATH=`) and **NLS** (`CODEPAGE=` / `COUNTRY=` /
 `DEVINFO=`).
 
-> **Provenance / residual uncertainty.** The multi-pass, by-category processing (and `PROTSHELL=`
-> last) is documented; the scan order above is from period OS/2 references. **Sources disagree on
-> where the environment group (`SET`/`LIBPATH`) and the NLS statements fall** relative to `DEVICE=` -
-> some place environment creation *before* `DEVICE=` - so treat the precise placement of those two
-> groups as not firmly settled. [DOC - blondeguy.com "About Config.Sys in OS/2" (the multi-pass scan
-> order); EDM2 "CONFIG.SYS - Commands"; JaTomes "OS/2 Config.Sys Statements"]
+> **Provenance.** The multi-pass, by-category processing (and `PROTSHELL=` last) is documented; the scan
+> order above is from period OS/2 references [DOC - blondeguy.com "About Config.Sys in OS/2" (the
+> multi-pass scan order); EDM2 "CONFIG.SYS - Commands"; JaTomes "OS/2 Config.Sys Statements"]. **No IBM
+> document fixes a whole-file pass order**: the IBM Warp redbooks (`gg243731` CONFIG.SYS pages,
+> `gg243774`) and the CP reference were searched, and say only that "the order of the DEVICE and
+> DEVICEHIGH commands ... is important" (IBM redbook GG24-3731 section CONFIG.SYS). So the ranking above
+> stays **[DOC]** - do not upgrade it without a source.
 >
-> **Ratified 2026-07-26 - negative result:** searched the IBM Warp redbooks (`gg243731`
-> CONFIG.SYS pages, `gg243774`) and the CP reference for an IBM primary that *fixes* the pass order
-> and the placement of the environment/NLS groups; **none states an authoritative category-scan
-> order**. The IBM pages describe individual directives and note only that "the order of the DEVICE
-> and DEVICEHIGH commands ... is important" (IBM redbook GG24-3731 section CONFIG.SYS), not a whole-file pass
-> order. So the multi-pass framing and the ranking above remain **[DOC]** from period references, not
-> IBM-primary - do not upgrade without a source.
+> **The NLS group precedes `DEVICE=`** `[OBS-RE]`. The kernel's own ring-3 initialisation fixes it:
+> `syiProcess` calls `syicpInit` - which processes **all** of `COUNTRY=`, `CODEPAGE=` and `DEVINFO=` - and
+> then `syicpActivate` - which issues `DosSetCp`, `VioSetCp` and `KbdSetCp` - **before
+> `syiInstallDeviceDrivers`**, i.e. before any `DEVICE=` line is loaded. See "Boot-time NLS
+> initialisation" below for the full call sequence.
 >
-> **PARTLY SETTLED 2026-09-08 (Rule 1.7) - the negative result above still stands exactly as
-> written, and the question it left open is now answered from a different tier.** No IBM *document*
-> fixes the pass order; that has not changed. But the kernel's own ring-3 initialisation does, and
-> it is readable: `syiProcess` calls `syicpInit` - which processes **all** of `COUNTRY=`,
-> `CODEPAGE=` and `DEVINFO=` - and then `syicpActivate` - which issues `DosSetCp`, `VioSetCp` and
-> `KbdSetCp` - **before `syiInstallDeviceDrivers`**, i.e. before any `DEVICE=` line is loaded.
-> **So the NLS group precedes `DEVICE=`**, which is one of the two placements this note records as
-> unsettled. See "Boot-time NLS initialisation" below for the full call sequence. `[OBS-RE]`
->
-> **The environment group is NOT settled by that read, and must not be inferred from it.**
-> `syiProcess` does call a routine named `syiInitEnvironment` before `syicpInit`, but what that
-> routine consumes was not established - whether it processes CONFIG.SYS's `SET=`/`LIBPATH=` lines
-> or only builds SYSINIT's own environment is unread, and the name is not evidence.
+> **Where the environment group (`SET`/`LIBPATH`) falls relative to `DEVICE=` is not settled**, and must
+> not be inferred from the NLS read. The period sources disagree (some place environment creation before
+> `DEVICE=`). `syiProcess` does call a routine named `syiInitEnvironment` before `syicpInit`, but whether
+> it processes CONFIG.SYS's `SET=`/`LIBPATH=` lines or only builds SYSINIT's own environment is unread,
+> and the name is not evidence.
 
 ## The environment block [DOC-IBM]
 
@@ -79,10 +70,8 @@ Syntax rules:
 - **Looking a variable up is case-sensitive.** With `PATH` in the environment, `DosScanEnv("PATH")`
   returns 0 and `DosScanEnv("path")` returns 203 `ERROR_ENVVAR_NOT_FOUND` [OBS - measured on Warp
   Server for e-business 4.50, kernel revision 14.089, 32-bit probe]. IBM's `DosScanEnv` page says
-  nothing about case [DOC-IBM `cp1.txt`, "DosScanEnv"]. *(CORRECTED, Rule 1.7: this line said
-  variable names are case-insensitive. Whether `SET` in CONFIG.SYS or CMD.EXE changes the case of
-  a name when it stores it is not established here; what is established is that the lookup matches
-  the stored spelling exactly.)* **The tell:** `getenv`-style code that finds a variable in one
+  nothing about case [DOC-IBM `cp1.txt`, "DosScanEnv"]. Whether `SET` in CONFIG.SYS or CMD.EXE changes the case of
+  a name when it stores it is not established here; the lookup matches the stored spelling exactly. **The tell:** `getenv`-style code that finds a variable in one
   program and not in another - compare the exact spelling in the environment block.
 - `PROTSHELL=` is a directive, not an env var; `SET PROTSHELL=...` is rejected.
 
@@ -338,18 +327,11 @@ therefore halts on IBM's own data, and no signature test can catch the mistake. 
 reported for a skipped type and no flag bit is set, so an entry whose only sections were
 unrecognised falls out as "no section loaded" - SYS1196, a warning - rather than as a bad file.
 
-> ~~**Not read:** the bodies of the `COLLATE`, `UCASE` and `DBCS` handlers past their signature
-> checks and dispatch - what each copies into the CDIB is unestablished, though `cdib.inc` gives
-> the destination shapes.~~ **SUPERSEDED 2026-09-11: all three were read in full, and the table
-> above is what they do.** Kept marked rather than deleted because a *wrong negative is the most
-> expensive record this corpus writes* - it closes a question permanently - and because this one
-> was cited as a named blocker by a build plan, which then correctly declined to invent what the
-> handlers copy rather than guessing. The three bodies are ~100 bytes each and structurally
-> identical to `syicpFormat`, whose row had already been read; what the negative cost was that
-> nobody spent the next disassembly. Verified against IBM's own shipped file as well as the bytes:
-> applying the table to a Warp 4.5 `\OS2\SYSTEM\COUNTRY.SYS` reproduces the WORD at +0x08 as
-> 0x26/0x100/0x80/0x02 for the four types, and decodes the `CTYINFO` payload field-for-field onto
-> `cdib.inc`'s `CDIB_format_section` as a coherent US locale.
+The `COLLATE`, `UCASE` and `DBCS` handlers were read in full; the table above is what they do. Checked
+against IBM's shipped file as well as the bytes: applying the table to a Warp 4.5
+`\OS2\SYSTEM\COUNTRY.SYS` reproduces the WORD at +0x08 as 0x26/0x100/0x80/0x02 for the four types, and
+decodes the `CTYINFO` payload field-for-field onto `cdib.inc`'s `CDIB_format_section` as a coherent US
+locale.
 
 ### `CODEPAGE=` - parse, prepare, activate
 
@@ -474,9 +456,7 @@ KEYBOARD.DCP in the DEVINFO statement for the keyboard in CONFIG.SYS."*
 
 **Whoever does read the two `.DCP` files, it is not the kernel's CONFIG.SYS processing.**
 
-> ~~See `vio-kbd-mou.md` section 3.7 for the keyboard file's own layout and for what is still
-> unestablished about its reader.~~ **ANSWERED 2026-09-09 - kept and marked rather than
-> rewritten.** There is not one reader but **two, in two different modules**, and neither is the
+> The keyboard file has not one reader but **two, in two different modules**, and neither is the
 > kernel. The subsection below names them; `vio-kbd-mou.md` section 3.7 remains the place for the
 > keyboard file's own layout.
 
