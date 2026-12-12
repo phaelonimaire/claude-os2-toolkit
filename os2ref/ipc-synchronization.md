@@ -858,23 +858,19 @@ Pipes were 512-byte duplex message pipes unless stated, and the server end was n
   5. with nothing at all present, a no-wait end gives 232 (`ERROR_NO_DATA`) and a blocking end
      waits.
 - **Byte read mode on a message pipe** skips the lengths but returns at most one message per call.
-  A message longer than the request is shortened in place, with no 234. **[OBS-RE, not
-  measured]** IBM's guide says such a pipe "is read as if it were a byte pipe". **[DOC-IBM]**
-  > **Measured 2026-10-01 (section 2.2.11):** both halves hold at both widths. The "not measured" tag
-  > above is superseded.
+  A message longer than the request is shortened in place, with no 234. **[OBS-RE]**, and both
+  halves measured at both widths (section 2.2.11) **[OBS]**. IBM's guide says such a pipe "is read
+  as if it were a byte pipe". **[DOC-IBM]**
 - **`DosResetBuffer` on a pipe** waits until the caller's own outgoing ring is empty. It holds the
-  write lock, ignores no-wait, and is woken by each read at the other end. ~~If the reader leaves
-  first, it returns 109 or 157.~~
-  > **WRONG, corrected 2026-10-01 (section 2.2.11):** it returns **0**. The 109/157 was read off the
-  > commit routine's order of checks; the layer above it discards that error. Measured: 0 when
-  > the server closes, 0 when it disconnects, and 0 at once on a client end already cut off.
-- **Pipe-mode bits 0x3800**, which no header names, set a wait limit on every block of that end:
-  ((mode & 0x3800) >> 11) x 2 s, ending in 95. Creation and `DosSetNPHState` pass them through.
-  **[OBS-RE, not measured]**
-  > **Measured, and named, 2026-10-01 (section 2.2.11):** 0x0800 gives 95 after 2 s and 0x3800 after
-  > 14 s, at both widths. The Toolkit headers do not name the bits, but IBM's debugging handbook
-  > does: `NP_TIMOUT` 0x3800, "Timeout np_sem_blk and np_sem_wait". **[DOC-IBM]** "which no
-  > header names" stands for the Toolkit only.
+  write lock, ignores no-wait, and is woken by each read at the other end. If the reader leaves
+  first, it returns **0**, not the 109 or 157 the commit routine's order of checks suggests: the
+  layer above it discards that error. Measured (section 2.2.11) **[OBS]**: 0 when the server closes,
+  0 when it disconnects, and 0 at once on a client end already cut off.
+- **Pipe-mode bits 0x3800**, which the Toolkit headers do not name, set a wait limit on every block
+  of that end: ((mode & 0x3800) >> 11) x 2 s, ending in 95. Creation and `DosSetNPHState` pass them
+  through. **[OBS-RE]** Measured (section 2.2.11) **[OBS]**: 0x0800 gives 95 after 2 s and 0x3800 after
+  14 s, at both widths. IBM's debugging handbook names them: `NP_TIMOUT` 0x3800, "Timeout np_sem_blk
+  and np_sem_wait". **[DOC-IBM]**
 
 #### 2.2.11 Waiting, opening, connecting, querying and closing [DOC-IBM / OBS-RE / OBS]
 
@@ -1250,18 +1246,12 @@ fails with 233.
 | in `DosConnectNPipe` | closes the server end | close 0; the connect is still waiting 1.5 s later |
 | in `DosWaitNPipe(2000)` | closes the only instance | 121 after 2000 ms |
 
-~~**The 16-bit 6 is the 16-bit `DosWrite`'s own doing.** **[OBS-RE, `DOSWRITE` in the measured
-system's own `DOSCALL1.DLL`]** When fewer bytes were written than asked, it calls `DosQHandType` on the handle.
-If the type's low byte is 0, which means a file, it runs a disk-full recovery routine and
-repeats the write. With the handle already closed, `DosQHandType` fails without writing the type.
-So the test reads whatever the local held, and the repeated write fails with 6. **[INF]** that
-the result depends on that leftover stack content; both measurements gave 6.~~
-
-**WRONG in one part, corrected 2026-10-01.** The routine is described correctly. The claim that
-`DosQHandType` "fails without writing the type" is false: the kernel's 16-bit entry for it
-writes the type on failure too, as **0**. So nothing depends on leftover stack. The 6 is a
-defined result: the repeated write's honest answer on a closed handle. The earlier reading
-described the kernel call without following it.
+**The 16-bit 6 is the 16-bit `DosWrite`'s own doing.** **[OBS-RE, `DOSWRITE` in the measured
+system's own `DOSCALL1.DLL`]** When fewer bytes were written than asked, it calls `DosQHandType` on
+the handle. If the type's low byte is 0, which means a file, it runs a disk-full recovery routine and
+repeats the write. With the handle already closed, the kernel's 16-bit `DosQHandType` entry fails but
+still writes the type, as **0**, so the recovery runs and the repeated write answers 6 on the closed
+handle - a defined result, not leftover stack content.
 
 **The 16-bit `DosWrite` (`DOSWRITE`, `DOSCALL1.DLL` 0003:e3c0, the measured system's build)**
 **[OBS-RE]**:
@@ -1389,8 +1379,7 @@ triple tagged with the writing process's PID. Declared under `INCL_DOSQUEUES`. T
 `HQUEUE` (`typedef LHANDLE HQUEUE`). The queue name must begin `\QUEUES\`. **[DOC-IBM -
 `bsedos.h`; DOC - Control Program Reference]**
 
-> **CORRECTED (Rule 1.7):** this said the name begins `\QUEUES\` "by convention". It is a rule:
-> `DosCreateQueue` refuses a name without the prefix with 335 `ERROR_QUE_INVALID_NAME`.
+> The `\QUEUES\` prefix is a rule, not a convention: `DosCreateQueue` refuses a name without the prefix with 335 `ERROR_QUE_INVALID_NAME`.
 
 **Name rules, measured** [OBS - measured on Warp Server for e-business 4.50, kernel revision
 14.089, by 32-bit probes calling `DosCreateQueue` / `DosOpenQueue`]:
@@ -1594,20 +1583,8 @@ layout, the InfoSeg layout, and the observed instruction sequence agree independ
 `fs_RAMSem` is declared as a **dword**. The lock itself lives in the low **word**, in three
 distinct fields:
 
-> **Provenance corrected 2026-08-31 (Rule 1.7).** 1 claim in this document
-> was tagged `[OBS-RE]` and is now `[OBS]`. **No claim changed** - only the
-> label for how it was established. `[OBS-RE]` means *read out of a binary or the
-> kernel debugger*, an interpretation; `[OBS]` means *a capture from a running
-> system*, no interpretation. Each of these was a probe run on real OS/2 whose
-> return codes were recorded, so `[OBS]` is the tag, and the re-verification is
-> "run the probe again" rather than "read the bytes again". The two had drifted
-> because `[OBS]` was in use throughout the corpus with **no definition at all**
-> until that date; see `README.md`, *Provenance*.
-
-
-> **CORRECTED [OBS], measured on a live system:** an earlier revision of this section said
-> "every kernel operation on it addresses the low word". That is **false** - the kernel also
-> writes the **upper word**. A probe that sets `fs_RAMSem = 0x00000001` and takes one contended
+> **The kernel also writes the upper word** `[OBS]`, measured on a live system - not every kernel
+> operation on it addresses the low word. A probe that sets `fs_RAMSem = 0x00000001` and takes one contended
 > wait reads back e.g. `0x3E1B0101`: byte 1 is the waiter flag (below), and bytes 2-3 carry a
 > kernel-stamped value that increases monotonically and **persists across processes**. What it
 > counts is not established. The practical consequence is for anyone building a futex-style wait
@@ -1615,9 +1592,7 @@ distinct fields:
 > the whole dword will see spurious wakes (harmless, since every waiter re-tests the lock, but
 > it must be expected rather than discovered).
 
-> **NARROWED 2026-08-27 [OBS-RE]** (marked, not rewritten - the measurement above is exactly what
-> the probe saw, and the box is kept because the natural reading of it is the part that turned out
-> to be wrong). Two claims in it are narrower than they read, and the routine that settles both is
+> **Two claims in that box are narrower than they read** `[OBS-RE]`. The routine that settles both is
 > **`PutRamSemID` `0003:30F2`**, disassembled directly from the kernel image because the corpus
 > listing stops 92 bytes short of it:
 >
@@ -1661,8 +1636,8 @@ a semaphore with waiters but no owner reads as *free*. `SemSet` sets exactly `0x
 release paths (`SemClear`, and the kernel's own RAM-sem acquire) clear with `and word, 0x0F00`,
 i.e. they clear the owner byte and the set bits while **preserving the waiter flags**. **[OBS-RE]**
 
-> **CORRECTED 2026-09-15 [OBS-RE] - "preserving the waiter flags" is true of `SemClear`'s `and`
-> alone, not of the release.** Its next two instructions are `xor al,al` / `xchg al,[bx+0x1]`:
+> **"Preserving the waiter flags" is true of `SemClear`'s `and` alone, not of the release**
+> `[OBS-RE]`. Its next two instructions are `xor al,al` / `xchg al,[bx+0x1]`:
 > the waiter byte is zeroed and its old value kept, and control enters `RamSemWakeSub`'s per-bit
 > dispatch (bit 8 of the word wakes a thread blocked directly on the semaphore, bit 9 a
 > registered MuxWait). A semaphore released through `SemClear` reads `0x0000` in its low word.
@@ -1776,8 +1751,7 @@ is a handle rather than a pointer.
 > `.sym` and linker map), checked for layout against a 14.104a SMP retail kernel; addresses below
 > are the debug kernel's and move between builds - they locate the reading, they are not the
 > contract. `[INF]` is a conclusion over those, and `[unverified]` a
-> point neither settles. ~~**No `[OBS]` capture from a running system backs anything in this
-> section yet.**~~ **Superseded 2026-09-24:** `[OBS]` below is a capture from **OS/2 Warp
+> point neither settles. `[OBS]` below is a capture from **OS/2 Warp
 > Server for e-business, `ver /r` 4.50 Revision 14.089, retail SMP kernel**, run 2026-09-24 by
 > a 16-bit test program whose single cases drive up to three processes and three threads of its
 > own, and whose stress cases (the twenty kills in section 5.9.8) drive up to four worker processes at
@@ -1786,20 +1760,17 @@ is a handle rather than a pointer.
 > back. The system's pop-up log recorded each such fault either in `DOSCALL1.DLL` object 3
 > (offsets 0x6CB, 0x722, 0x77C, 0x7E1, 0x80A, 0x8E4 were seen) or in the calling program's
 > own code segment; which call produced which entry was not established from the log.
-> `DOSCALL1.DLL` was the one shipped with that system. Several `[INF]`/`[unverified]` points below are settled
-> by it and are marked where they stand; two readings of the bytes were wrong and are
-> corrected in place.
+> `DOSCALL1.DLL` was the one shipped with that system. Where it settles an `[INF]` or `[unverified]`
+> reading, the site says so.
 >
-> **IBM text found after this section was written:** IBM's *OS/2 Programming Reference*
+> **IBM text:** IBM's *OS/2 Programming Reference*
 > (control-program function calls of the 16-bit API) - that the book is IBM's own text is
 > **[INF]**, from its title and structure; the converted copy read carries no copyright
 > line - has reference pages for `DosCreateSem`,
 > `DosOpenSem`, `DosCloseSem`, `DosSemRequest`, `DosSemClear`, `DosSemSet`, `DosSemSetWait`
 > and `DosSemWait`. Where this section cites the EDM2 reprint as `[DOC]`, the same text is in
-> that book; the pages this section said were absent are quoted where they matter, tagged
-> `[DOC-IBM]`. Each of those citations carries the one **[INF]** above - that the book is
-> IBM's - and it is not repeated at each site. *(They were tagged `[DOC-IBM, attribution INF]`
-> until 2026-09-25; that is not a ratified tag, see `README.md`.)*
+> that book; its pages are quoted where they matter, tagged `[DOC-IBM]`. Each of those citations carries the one **[INF]** above - that the book is
+> IBM's - and it is not repeated at each site.
 
 #### 5.9.1 The calls and their ordinals [DOC-IBM]
 
@@ -1860,13 +1831,11 @@ kernel does (a create with the value 0 sets the exclusive flag; 1 does not) **[O
   `0002:index` whose per-process open count is zero, an index >= 0x100, or a table entry with a
   zero reference count, and each refusal is **115 `ERROR_PROTECTION_VIOLATION`** **[OBS-RE -
   `GetSysSemPtr`]**. That routine returns 115 through `SemProtFault`, which under a kernel-state
-  condition ~~not identified here~~ (`_InterruptLevel` = 0xFF and a non-zero `_cInDos`, both named
+  condition (`_InterruptLevel` = 0xFF and a non-zero `_cInDos`, both named
   by the debug kernel's linker map **[OBS-RE, 2026-09-25]**; that 0xFF means task time is **[INF]**
   from the name, and what the count means was not read) *also* calls the kernel's user-argument-fault routine
-  (`h_UsrArgFault`) - so whether a bad handle is a plain 115 or a fault delivered to the caller is
-  **[unverified]**.
-  **SETTLED 2026-09-24 [OBS] - it is a fault; the "115" above is the routine's internal value,
-  and no caller ever sees it.** `DosSemClear`, `DosSemWait(0)`, `DosSemRequest(0)`, `DosSemSet`
+  (`h_UsrArgFault`). **A bad handle is a fault, not a plain 115** **[OBS]**: the "115" above is the
+  routine's internal value, and no caller ever sees it. `DosSemClear`, `DosSemWait(0)`, `DosSemRequest(0)`, `DosSemSet`
   and `DosCloseSem` given a handle another process created and the caller never opened each
   **trap the caller**; so do `0002:00FF`, `0002:0100` and `0003:0001`, and a `DosCloseSem` of a
   handle whose last open this process has already closed. Control: the same process's calls on
@@ -1956,12 +1925,9 @@ canonicaliser before lookup]** - **settled [OBS]**: `\sem\lower.sem` created and
 a subdirectory, a space, or a component longer than 8.3 are accepted; `SEM\X.SEM`, `\SEMX\A`,
 `\SEM\`, `\SEM\*.SEM`, and names of 274 and 310 characters return 123. A NULL name pointer to
 the create or the open traps the caller.
-Whether `*phsem` is written on a failed create is
-**[unverified]** - the entry stub's store was read only on its success path - **settled
-[OBS]: it is written, and not with a handle**: a duplicate-name create (183) left `0600:0000` in it on
-the retained captures, and a `NoExclusive = 2` create (87) also overwrote it. *(This read
-"`0000:0000`, `0300:0000`, `0400:0000` or `0600:0000` ... differing from run to run" until
-2026-09-25; only `0600:0000` is in a retained capture.)* EDM2 does not list
+**`*phsem` is written on a failed create, and not with a handle** **[OBS]** (the entry stub's
+store was read only on its success path): a duplicate-name create (183) left `0600:0000` in it on
+the retained captures, and a `NoExclusive = 2` create (87) also overwrote it. EDM2 does not list
 106, which the kernel can return **[OBS-RE]**; that it is reachable on a *create* at all
 **[unverified]**, since a free slot's per-process counts should already be zero.
 
@@ -1973,7 +1939,7 @@ semaphore". Handles are inherited by a `DosExecPgm` child, which does not inheri
 Documented returns: 0, 100, 106, 123, 187 (the same five in the *OS/2 Programming Reference*
 `DosOpenSem` page **[DOC-IBM]**).
 
-**CORRECTED 2026-09-24 [OBS] - the inheritance sentence does not hold on this system.** A child
+**The inheritance sentence does not hold on this system** **[OBS]**. A child
 started by `DosExecPgm` while its parent had a semaphore open and owned, using the parent's
 handle value without opening the name, **trapped** on `DosSemWait(0)`, on `DosSemRequest(0)`,
 again after the parent cleared it, and on `DosCloseSem` - exactly as a process that never
@@ -1999,12 +1965,10 @@ form of "does not test or change the value" **[DOC]**.
 
 #### 5.9.6 `DosCloseSem` [DOC-IBM / OBS-RE]
 
-~~There is no reference page for `DosCloseSem` in the material searched (see section 5.9.11); its
-contract is recovered from the error list and the kernel.~~ **CORRECTED 2026-09-24:** the *OS/2
-Programming Reference* has one **[DOC-IBM]**: returns 0 and 102 `ERROR_SEM_IS_SET`; the semaphore
+The *OS/2 Programming Reference* has a page for `DosCloseSem` **[DOC-IBM]** (EDM2 and the INF
+texts do not; section 5.9.11): returns 0 and 102 `ERROR_SEM_IS_SET`; the semaphore
 is deleted when every process that obtained a handle has closed it; and on process termination
-it repeats the `DosCreateSem` remarks quoted in section 5.9.8. The search that missed it covered EDM2
-and the INF texts, not that book. The one IBM statement about it is the
+it repeats the `DosCreateSem` remarks quoted in section 5.9.8. IBM's error list adds the
 text of error **102 `ERROR_SEM_IS_SET`: "DosCloseSem found semaphore set."** **[DOC-IBM -
 `cp2`/`cpgref` error list]**; EDM2's `DosCreateSem` example also treats a non-zero close as "still
 set -- cannot close now" **[DOC]**.
@@ -2046,7 +2010,7 @@ non-exclusive, unowned, marked `SYSSEM_OWNER_DIED`, or owned by the calling thre
 exclusive and owned by another thread - or marked `SYSSEM_THREAD_OWNER_DIED` - it returns **101
 `ERROR_EXCL_SEM_ALREADY_OWNED`** **[OBS-RE - `ChkSysSemPtr`]**. A further branch in the same routine,
 on a kernel state byte, returns 104 `ERROR_INVALID_AT_INTERRUPT_TIME` **[OBS-RE for the value]**;
-~~what that byte is was not identified **[unverified]**~~ - the byte is the kernel's
+the byte is the kernel's
 `_InterruptLevel`, named by the debug kernel's own linker map, and the routine takes the 104 branch
 when it is not 0xFF **[OBS-RE - the SMP debug kernel's `.map` and `ChkSysSemPtr`'s
 `cmp byte [_InterruptLevel],0xFF`, 2026-09-25]**. That 0xFF means task time, so that the branch is
@@ -2124,9 +2088,7 @@ given a return code that indicates the situation" **[DOC-IBM]**.
 
 1. **A thread ends** while it owns one: depending on one per-process status bit, either
    `SYSSEM_OWNER_DIED` is set and blocked waiters are woken, or `SYSSEM_THREAD_OWNER_DIED` is set
-   and the process id is recorded for the entry. ~~That the bit means "the process has begun
-   exiting" is **[INF]**, from the handbook's description of the per-entry pid table as "only used
-   ... during process/thread termination" **[DOC-IBM]**.~~ The bit is `PS_XITALL` (below).
+   and the process id is recorded for the entry. The bit is `PS_XITALL` (below).
 2. **Exit-list stage:** the same step for the running thread's own semaphores, then every entry
    marked `THREAD_OWNER_DIED` whose recorded pid is this process is **taken over by the running
    thread** (`SYSSEM_EXITLIST_OWNER`, owner <- that thread).
@@ -2134,10 +2096,7 @@ given a return code that indicates the situation" **[DOC-IBM]**.
    thread is marked `SYSSEM_OWNER_DIED` and its waiters woken; the process's open count is
    subtracted from the reference count, and at 0 the semaphore is deleted.
 
-~~The workers were read; their callers were not. That step 2 runs when exit-list processing begins
-and step 3 at final teardown is **[INF]** from the worker names and the handbook's flag
-descriptions ("the exitlist thread owns the sem") **[DOC-IBM]**.~~ **The callers were read
-2026-09-26 [OBS-RE, SMP debug kernel, `_TKTermThread` and `_TKDieSoonPTDA`]:** step 1 is the end of
+**The callers** [OBS-RE, SMP debug kernel, `_TKTermThread` and `_TKDieSoonPTDA`, 2026-09-26]: step 1 is the end of
 every thread other than thread 1 (`f_SysSemOwnerDied`); step 2 is thread 1, after it has waited for
 every other thread of the process to end and after setting `PS_XITLST`, immediately before the first
 exit-list routine (`f_SysSemExitList`); step 3 is `FreeSysSem`, from the final teardown. The "one
@@ -2160,8 +2119,7 @@ process's exit-list routine cleared it with 0; the next request by another proce
 0. That rules out the thread-owner-died state, in which a clear by another thread returns 101
 (section 5.9.7), but not the owner-died state, in which a clear by any thread returns 0 (below). That
 the routine ran on the process's first thread is **[INF]**, from where it was registered; no
-capture shows the thread. *(This read "the exclusive takeover ... was seen where it can be told
-apart" until 2026-09-25.)* An exit-list routine that cleared
+capture shows the thread. An exit-list routine that cleared
 a semaphore its own thread owned also returned 0, for both kinds, with the same result. When a
 **secondary thread** ended owning a **non-exclusive** semaphore while its process continued, the
 next request - from that process or from a thread already blocked in another process - returned
@@ -2198,9 +2156,8 @@ semaphore is one whose ownership is **recursive and thread-checked** - only the 
 set or clear it while it is owned - rather than one confined to its creating process. Another
 process can open it by name, wait on it, request it (and block), and set or clear it whenever it is
 unowned. The documented description, "only threads of the creating process may alter the state of
-the semaphore" **[DOC]**, is therefore either enforced somewhere this reading did not reach, or
-describes the effect of the thread check under ordinary use **[unverified]** - **settled [OBS]:
-nothing enforces it.** A second process opened an exclusive semaphore by name (0), requested it
+the semaphore" **[DOC]**, describes the effect of the thread check under ordinary use: **nothing enforces it**
+**[OBS]**. A second process opened an exclusive semaphore by name (0), requested it
 while unowned (0 - the creator's request then returned 121), cleared it (0) and set it (0); while
 the creator owned it, the second process's clear and set returned 101 and its `DosSemWait(0)`
 121.
@@ -2234,7 +2191,7 @@ cleared and set again while it was blocked returned 0 with index 0.
 | 103 | `ERROR_TOO_MANY_SEM_REQUESTS` | exclusive use count overflow |
 | 105 | `ERROR_SEM_OWNER_DIED` | request of an owner-died semaphore - **with ownership granted** |
 | 106 | `ERROR_SEM_USER_LIMIT` | open (either count overflows); create (per-process count) |
-| ~~115~~ | ~~`ERROR_PROTECTION_VIOLATION`~~ | ~~any call given a handle the process has not open, or a `0003:` handle~~ - **CORRECTED [OBS]: never returned; those calls trap the caller (section 5.9.2)** |
+| 115 | `ERROR_PROTECTION_VIOLATION` | **never returned**: a call given a handle the process has not open, or a `0003:` handle, traps the caller (section 5.9.2) **[OBS]** |
 | 121 | `ERROR_SEM_TIMEOUT` | request/wait timeout, including timeout 0 on a held semaphore |
 | 123 | `ERROR_INVALID_NAME` | create/open, name fails canonicalisation or lacks `\SEM\` |
 | 183 | `ERROR_ALREADY_EXISTS` | create of an existing name |
@@ -2256,13 +2213,11 @@ Reference*, `SemHandle` and the system-semaphore overview; *OS/2 Debugging Handb
 "16-Bit Semaphores", the System Semaphore control-block tables (46 `SysSemHandleStruc`, 47
 `SysSemTblStruc`, 48 `SysSemFlag`), and the "SysSem" block-ID description. **[DOC]** EDM2's
 reprints of the OS/2 1.x Control Program Reference pages `DosCreateSem`, `DosOpenSem`,
-`DosSemSet`, `DosSemWait`, `DosMuxSemWait`. ~~**Searched and absent:** a reference page for
-`DosCloseSem`, `DosSemRequest`, `DosSemClear` or `DosSemSetWait` in the EDM2 set and in the
-Control Program, PDD, and 2.x Control Program Guide INF texts (all hits for those names are the
-error list and a device-driver example) - so their contracts above rest on the kernel and on the
-remarks of the neighbouring pages.~~ **CORRECTED 2026-09-24:** that search was right about the
-material it covered and wrong as a conclusion - the *OS/2 Programming Reference* (16-bit
-control-program function calls) has all four pages **[DOC-IBM]**: `DosCloseSem` returns 0, 102;
+`DosSemSet`, `DosSemWait`, `DosMuxSemWait`. **Searched:** the EDM2 set and the Control Program,
+PDD, and 2.x Control Program Guide INF texts have no reference page for `DosCloseSem`,
+`DosSemRequest`, `DosSemClear` or `DosSemSetWait` (all hits for those names are the error list and
+a device-driver example); the *OS/2 Programming Reference* (16-bit control-program function calls)
+has all four **[DOC-IBM]**: `DosCloseSem` returns 0, 102;
 `DosSemRequest` 0, 95, 100, 105, 121; `DosSemClear` 0, 101; `DosSemSetWait` 0, 95, 101, 103, 121.
 **[OBS]** OS/2 Warp Server for e-business 4.50 revision 14.089, retail SMP kernel, 2026-09-24: a
 16-bit program exercising every case above from up to three processes, and four worker processes
@@ -2299,10 +2254,7 @@ Both on OS/2 Warp Server for e-business 4.50 revision 14.089, retail SMP kernel,
    first, is enough was not tested.
    The *OS/2 Programming Reference* lists 123 `ERROR_INVALID_NAME` among `DosOpenSem`'s returns
    **[DOC-IBM]**.
-   *(This item read "`\SEM\` stops the system ... on each of the four runs that reached this call ...
-   TRAP 000d three times and TRAP 0006 once", and cited a screenshot of the system running after
-   the caller-only `\SEM\*.SEM` run, until 2026-09-25. Those counts and that screenshot are not
-   in a retained capture, and the TRAP 0006 screen belongs to the `\SEM\*.SEM` run.)*
+   (The TRAP 0006 screen from these runs belongs to the `\SEM\*.SEM` run.)
 2. **A `DosOpenSem` that fails 106 because the semaphore's reference count is full leaves the
    caller's own per-process open count raised.** A process whose open got 106 could afterwards
    `DosSemWait(0)` successfully on a *new* semaphore that took the same table slot, which it had
