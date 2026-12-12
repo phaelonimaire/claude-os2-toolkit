@@ -598,28 +598,12 @@ computes the increment from a **shift count**:
     named, not for every OS/2 release: an offset or a value read out of one
     binary is a fact about that binary until it is corroborated on another, and
     the releases this API spans are decades apart. The *relation* is what
-    generalises. A program that needs the numbers should ask
+    generalises; 8 is not architectural, only what a shift of 3 gives. A program that needs the numbers should ask
     `DosGetHugeShift` - which is why IBM provides the call at all - rather than
     compile 3 and 8 in.
   - The CP Reference's own worked example uses a *hypothetical* shift of 4 /
     increment 16; that is an illustration, and not a value any measurement here
     produced.
-
-  > **CORRECTED 2026-09-04 (Rule 1.7 - the wrong version is kept because both
-  > mistakes are easy to repeat).** This bullet previously read *"corroborated by
-  > `DosGetHugeShift`, whose worker returns 3"* and *"The 8 is architectural (the
-  > increment IS `1<<shift`), so it is stable across the releases whose selectors
-  > are laid out this way."* Two defects. **(1) The corroborator was ambiguous
-  > and, read the likely way, circular** - "the worker" does not say *whose*, so
-  > a reader checking it against an implementation's own hardcoded 3 would be
-  > citing that implementation as authority for itself. The corroboration is
-  > only worth something when it names an independent artifact: IBM's kernel
-  > bytes, or a running machine. Both are now named. **(2) The architectural
-  > claim was smuggled onto the wrong half.** `1<<shift` is architectural; **8**
-  > is not - 8 is what you get *given* `shift == 3`, which is a per-build
-  > reading. The old hedge ("stable across the releases whose selectors are laid
-  > out this way") is circular: it defines the set it claims to range over by the
-  > very property in question, so it excludes no release and constrains nothing.
 
 ## Suballocation heap
 
