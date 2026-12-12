@@ -29,12 +29,8 @@ with the target routine to invoke and **EDX** with a descriptor of the parameter
 [DOC-IBM: `thk2asm.doc` - "Both interpreters use EAX to identify the target routine for the thunk and
 EDX to define the parameter conversions required"; matched by `systhunk.inc` `UniThunk3216` /
 `UniThunk1632`, which load EAX (via `mov eax,OFFSET`/`DB 0B8h`) and `mov edx,&pTypes`]. The
-interpreter then performs the ring/stack transition and the 16:16 <-> flat pointer conversions.
-
-> **Corrected (2026-07-26, Rule 1.7):** an earlier revision named a single "general 32<->16 thunk
-> exported by DOSCALL1 (`THK32_UNITHUNK`)" tagged [OBS-RE]. There are in fact **two** direction-
-> specific interpreters (32->16 = `THK32_UNITHUNK`, 16->32 = `THK16_UNITHUNK`), their DOSCALL1 residence
-> and ordinals are IBM-documented, and the parenthetical `REGCALL` mnemonic (unsourced) was dropped.
+interpreter then performs the ring/stack transition and the 16:16 <-> flat pointer conversions. There is
+no single general thunk: each interpreter works in one direction.
 
 ## The parameter-descriptor grammar [DOC-IBM]
 
@@ -52,11 +48,8 @@ pointer that does not cross a 64 KB boundary (converted to `P` for 16->32), `S`/
 short, `Z` = input-only ASCII-Z string pointer, and the pointer-to-*N*-byte forms (`2`,`4`,`6`,`8`,
 `0`,`Q`) whose identifier increments to its "output" variant when the target is written back.
 
-> **Corrected (2026-07-26, Rule 1.7):** an earlier revision said this grammar "is read out of the
-> real binaries rather than a published spec." That is wrong. The descriptor registers (EAX/EDX/ECX)
-> and the full per-argument type alphabet are documented in IBM's `thk2asm.doc` (IBM 1994-95). What is
-> *not* printed literally is the bit-level encoding THK2ASM emits into EDX/ECX - that is compiler-
-> generated - but the grammar it expresses is published.
+What is *not* printed literally is the bit-level encoding THK2ASM emits into EDX/ECX - that is
+compiler-generated - but the grammar it expresses is published, not something to read out of binaries.
 
 ## Stack switch [DOC-IBM]
 
