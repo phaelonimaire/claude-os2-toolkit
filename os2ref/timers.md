@@ -65,12 +65,9 @@ thread blocks on that semaphore and wakes each time the timer posts it.
 **clock tick**, so a timer cannot resolve finer than one tick and short intervals are rounded
 up to a tick boundary. The tick interval is queryable at run time - `SIS_ClkIntrvl` in the
 **global** InfoSeg (units of 0.0001 s) and `QSV_TIMER_INTERVAL` via `DosQuerySysInfo` (tenths
-of a millisecond); see `infoseg.md`. *(Corrected 2026-08-26, Rule 1.7: this said*
-***local*** *InfoSeg. `SIS_*` is `struct InfoSegGDT` - the GDT-addressed,
-system-wide segment - per [DOC-IBM DDK `base/h/infoseg.h`],
-and `infoseg.md` section "Global Information Segment" already had it right. The two
-are not interchangeable: the local InfoSeg is per-process and has no timer
-field at all.)* **The two are also not independent**: the QSV index is a *copy*
+of a millisecond); see `infoseg.md`. `SIS_*` is `struct InfoSegGDT`, the GDT-addressed
+system-wide segment [DOC-IBM DDK `base/h/infoseg.h`]; the tick is not in the local InfoSeg,
+which is per-process and has no timer field at all. **The two are also not independent**: the QSV index is a *copy*
 of the GIS field, made once at boot - see `infoseg.md`, "How `DosQuerySysInfo`
 is answered". Measured on a Warp 4.5-family machine, both read **310**. The default tick is on the order of tens of milliseconds
 (nominally ~32 ms) [DOC], which is far coarser than the high-resolution timer below - code
@@ -171,7 +168,7 @@ can read directly to avoid a call.
 **Field ranges and validation on set** [DOC - EDM2 "DosSetDateTime (OS/2 1.x)"]. `DosSetDateTime`
 validates the supplied fields and rejects an out-of-range or impossible value with
 `ERROR_TS_DATETIME` (327). The accepted ranges are `hours` 0-23, `minutes` 0-59, `seconds` 0-59,
-`hundredths` 0-99, `day` 1-31, `month` 1-12, `year` 1980-2079, and `timezone` ~~-720...720~~
+`hundredths` 0-99, `day` 1-31, `month` 1-12, `year` 1980-2079, and `timezone`
 **-780...780** on Warp 4.5 (see *Measured behaviour* below; the 1.x text says +/-720). The day
 is additionally checked against the month and year - leap years included - so an impossible date
 (e.g. 30 February) is rejected. `weekday` is **ignored on set**: the kernel recomputes it from the
