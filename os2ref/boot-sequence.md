@@ -235,10 +235,10 @@ The FSD entry-point set (`FS_*`), the FSHelper surface, and the VPB volume model
 The kernel reads CONFIG.SYS in **multiple passes by category**, not line-by-line; `PROTSHELL=` runs
 last. (Period references give a scan order PSD -> BASEDEV -> DEVICE/IFS -> RUN/CALL -> general, but the
 placement of the `SET`/`LIBPATH` and NLS groups varies across sources - see
-`config-and-environment.md`. [DOC]) [2026-10-01: for the ring-3 phase the kernel's own code settles
-it. The environment (`syiInitEnvironment`) and NLS (`syicpInit`, `syicpActivate`) run **before**
+`config-and-environment.md`. [DOC]) For the ring-3 phase the kernel's own code settles
+it: the environment (`syiInitEnvironment`) and NLS (`syicpInit`, `syicpActivate`) run **before**
 `DEVICE=`/`IFS=` (`syiInstallDeviceDrivers`), so this stage precedes Stages 6-7 in execution;
-[OBS-RE], Stage 5a.] It publishes:
+[OBS-RE], Stage 5a. It publishes:
 - **The environment** - a flat, double-null-terminated block (`"NAME=value\0...\0\0"`, <= 64 KB) at
   `PIB.pib_pchenv`, walked by `DosScanEnv`. `LIBPATH=` / `BEGINLIBPATH=` / `ENDLIBPATH=` set their
   value with **no `SET` prefix**; every other variable requires `SET NAME=value`. Directive names

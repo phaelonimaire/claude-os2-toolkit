@@ -211,10 +211,8 @@ corroborated by the EDM2 DOSCALLS ordinal table.
     were refused (123); every other character tried was accepted, including
     `/ \ | , ; : + = < > [ ] " &`, a space, and `- _ ~ ! @ # $ % ^ ( ) ' { }`.
     `DosQueryFSInfo` with drive 27 returns 15, a 4-byte buffer 111, level 3 124.
-  - **CORRECTED (2026-07-26, Rule 1.7):** this line previously read "volume label, **serial
-    number**, file-system type." The **file-system type is wrong** - `FSINFO` (`bsedos.h:928-934`)
-    carries only creation date/time + volume label; there is no FS-type field. The file-system
-    (FSD) name is returned by `DosQueryFSAttach` (`szFSDName`, below), not by `DosQueryFSInfo`.
+  - **`DosQueryFSInfo` does not return the file-system type** - `FSINFO` (`bsedos.h:928-934`)
+    carries only creation date/time + volume label. The file-system (FSD) name is returned by `DosQueryFSAttach` (`szFSDName`, below), not by `DosQueryFSInfo`.
 - `DosQueryFSAttach(pszDeviceName, ulOrdinal, ulFSAInfoLevel, pfsqb, pcbBuf)` (ordinal 277) - which
   FSD is attached to a drive: the `FSQBUFFER2` it fills carries `iType` (local/remote/etc.) and
   `szFSDName` (the FSD name - `FAT` / `HPFS` / `JFS` / ...). [DOC-IBM `bsedos.h:1575-1584` prototype,

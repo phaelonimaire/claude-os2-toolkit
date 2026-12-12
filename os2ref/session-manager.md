@@ -2708,9 +2708,9 @@ thunk; service table read out of the decompressed kernel data object at the offs
 codes) plus fixup-table resolution of the one real caller's import. [OBS-RE]. Open: the producer
 side's event-word encoding (what value `SysServQueueEvent` queues for each hotkey), and the
 subfunctions of `SysServSM` other than 0 (the disassembly shows at least 1, 2 and 4 exist, with
-subfunction 2 waiting on a second queue block). [2026-10-12: subfunction 2's queue block is
-`CtrlNumLkQ`, fed by `DevHelp_SendEvent` event 3 (Ctrl+NumLock) and consumed by `DOSSMPAUDAEMON`; see
-the subfunction-2 bullet in "Where the hotkey thread sleeps".]*
+subfunction 2 waiting on a second queue block). Subfunction 2's queue block is
+`CtrlNumLkQ` `[OBS-RE]`, fed by `DevHelp_SendEvent` event 3 (Ctrl+NumLock) and consumed by `DOSSMPAUDAEMON`; see
+the subfunction-2 bullet in "Where the hotkey thread sleeps".*
 
 *`SysServSM` subfunctions decoded 2026-09-30 `[OBS-RE]` (Warp 4.5 debug kernel, 16-bit `SysServSM`;
 32-bit targets named from the SMP debug kernel's symbols): **1** = fetch two words *a*, *b* and call
