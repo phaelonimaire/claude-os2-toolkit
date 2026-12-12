@@ -108,16 +108,6 @@ Applied when the file is **created**. Also the attribute set queried/set elsewhe
 | `FILE_DIRECTORY` | `0x0010` | Directory (reported, not created by `DosOpen`) |
 | `FILE_ARCHIVED` | `0x0020` | Archive bit set |
 
-> **Provenance corrected 2026-08-31 (Rule 1.7), second pass.** This claim was tagged `[OBS-RE]`
-> and is now `[OBS]`. **No claim changed** - only the label. It is a capture
-> from a running system, not an interpretation of a binary, and the two are
-> re-verified differently (`README.md`, *Provenance*). Found on review: the first pass swept `[OBS-RE]` sites whose measurement language
-> sat on the SAME line and declared "a mistag phrased without those words would
-> survive". This one is phrased WITH those words - the keyword simply wrapped
-> onto the next line, and this corpus hard-wraps prose. **The stated bound was
-> wrong, not merely narrow**; the sweep that finds these is a proximity grep
-> (+/-2 lines), not a line grep.
-
 **Observed defaults - what a newly created object actually reports** `[OBS]`
 (measured on OS/2 Warp Server for e-business, 2026-08-18 and 2026-08-19; not stated in the
 Toolkit prose, which documents the constants but not the values a create leaves behind):
@@ -128,16 +118,6 @@ Toolkit prose, which documents the constants but not the values a create leaves 
 | file created by `DosOpen`, `ulAttribute = FILE_READONLY` | `0x0021` | requested bit **plus** `FILE_ARCHIVED` |
 | file created by `DosOpen`, `ulAttribute = FILE_HIDDEN\|FILE_SYSTEM` | `0x0026` | requested bits **plus** `FILE_ARCHIVED` |
 | directory created by `DosCreateDir` | `0x0010` | `FILE_DIRECTORY` alone - **no** `FILE_ARCHIVED` |
-
-> **Provenance corrected 2026-08-31 (Rule 1.7).** 1 claim in this document
-> was tagged `[OBS-RE]` and is now `[OBS]`. **No claim changed** - only the
-> label for how it was established. `[OBS-RE]` means *read out of a binary or the
-> kernel debugger*, an interpretation; `[OBS]` means *a capture from a running
-> system*, no interpretation. Each of these was a probe run on real OS/2 whose
-> return codes were recorded, so `[OBS]` is the tag, and the re-verification is
-> "run the probe again" rather than "read the bytes again". The two had drifted
-> because `[OBS]` was in use throughout the corpus with **no definition at all**
-> until that date; see `README.md`, *Provenance*.
 
 **The 16-bit directory calls validate their trailing `reserved` parameter, and that
 rejection takes precedence over the path outcome** `[OBS]` (measured 2026-08-19). `DosMkDir(PSZ, ULONG)`, `DosMkDir2(PSZ, PEAOP, ULONG)`
@@ -248,23 +228,19 @@ Reading a write-only handle, or writing a read-only one, returns 5.
 
 ### 4.2 `DosSetFileSize` - and its 16-bit name, `DosNewSize`
 [DOC-IBM `bsedos.h:1612` for the prototype; `cp1.txt` "DosSetFileSize" for the contract - the
-header is cited for the signature only, which is all a prototype can establish, and the correction
-below is what that distinction cost]
+header is cited for the signature only, which is all a prototype can establish]
 
 Sets the file's length to `cbSize` - truncating (discarding data past the new end) or extending it.
 `DosSetFileSizeL` is the 64-bit form. Requires write access.
 
-> **CORRECTED 2026-09-05.** This paragraph read *"or extending (new bytes read back as zero)"*, tagged
-> `[DOC-IBM bsedos.h:1612]` - a **prototype**, which cannot state a fill rule and does not. IBM says the
-> opposite: *"If the file size is being extended, the file system tries to allocate additional bytes in a
-> contiguous (or nearly contiguous) space on the medium. **The values of the new bytes are undefined.**"*
-> [DOC-IBM `cp1.txt`, "DosSetFileSize - Remarks"; the identical sentence is in `cpgref.txt`, "Notes -
-> DosSetFileSize"]. Measured on Warp Server for e-business CP2, kernel revision 14.089, C: HPFS,
-> 2026-09-05: a 16-byte file grown to 64 and read back gives **48 bytes, none of them zero**, through both
-> the 16-bit and the 32-bit entry point `[OBS]`. So the old sentence was wrong twice over - wrong about
-> the contract, and citing a source that could not have established it. Kept marked rather than deleted:
-> an implementation that zero-fills is *conformant* (undefined admits zero), and a reader who deletes the
-> zero-fill in the belief that IBM requires garbage would be making the same class of error in reverse.
+> **Extending does not zero-fill.** IBM: *"If the file size is being extended, the file system tries to
+> allocate additional bytes in a contiguous (or nearly contiguous) space on the medium. **The values of the
+> new bytes are undefined.**"* [DOC-IBM `cp1.txt`, "DosSetFileSize - Remarks"; the identical sentence is in
+> `cpgref.txt`, "Notes - DosSetFileSize"]. Measured on Warp Server for e-business CP2, kernel revision
+> 14.089, C: HPFS, 2026-09-05: a 16-byte file grown to 64 and read back gives **48 bytes, none of them
+> zero**, through both the 16-bit and the 32-bit entry point `[OBS]`. An implementation that zero-fills is
+> still conformant (undefined admits zero); one that removes a zero-fill believing IBM requires garbage
+> is wrong the other way.
 
 **The 16-bit spelling is a different export, not a different call.** At 32 bits `DosNewSize` is a macro -
 `#define DosNewSize DosSetFileSize` [DOC-IBM `bsedos.h:1485`] - so there is no 32-bit entry point by that
@@ -367,18 +343,12 @@ width the caller used**. All records lead with the three date/time pairs and the
 they differ in attribute width, whether an EA-list size is present, and whether a next-entry
 offset chains packed variable-length records.
 
-> **CORRECTED - the struct number is NOT the level number, and this section said it was.**
-> The list below previously read *"`FILEFINDBUF3` ... (level 3)"*, *"`FILEFINDBUF4` ... (level 4)"*,
-> *"(levels 3/4) a next-entry offset"* and *"`FILEFINDBUF3L`/`FILEFINDBUF4L` ... (levels 11/13
-> counterparts)"*. All four are wrong, and the mistake is a natural one - the type names really
-> do run 1, 2, 3, 4 and it is tempting to read them as level numbers. IBM's own `DosFindFirst`
-> page says otherwise, in as many words: *"For Level 1 File Information (ulInfoLevel ==
-> FIL_STANDARD): On output, pfindbuf contains the **FILEFINDBUF3** data structure without the
-> last two fields"*, and *"For Level 2 File Information (ulInfoLevel == FIL_QUERYEASIZE): On
-> output, pfindbuf contains the **FILEFINDBUF4** data structure"* [DOC-IBM cp1/cpgref,
-> "DosFindFirst - Parameter pfindbuf"]. The large-file levels are **11 and 12**, not 11 and 13.
-> Kept marked rather than rewritten: a reader who has the header in front of them will reach
-> the same wrong conclusion, and the reason it is wrong is the useful part.
+> **The struct number is not the level number.** The type names run 1, 2, 3, 4, and it is natural to read
+> them as levels; IBM's `DosFindFirst` page says otherwise: *"For Level 1 File Information (ulInfoLevel ==
+> FIL_STANDARD): On output, pfindbuf contains the **FILEFINDBUF3** data structure without the last two
+> fields"*, and *"For Level 2 File Information (ulInfoLevel == FIL_QUERYEASIZE): On output, pfindbuf
+> contains the **FILEFINDBUF4** data structure"* [DOC-IBM cp1/cpgref, "DosFindFirst - Parameter
+> pfindbuf"]. The large-file levels are **11 and 12**, not 11 and 13.
 
 **The level->record map, by ABI width.** The narrow types are not obsolete and are not the
 32-bit entry point's; they are what the **16-bit** entry points return, and IBM ships them in a
@@ -555,14 +525,11 @@ APIRET APIENTRY DosForceDelete(PSZ pszFName, ULONG ulReserverd);       /* ordina
 [DOC-IBM Open Watcom 1.9 `h/os21x/bsedos.h:321,335`] for the first two.
 
 **`DosForceDelete` has a 16-bit form too, ordinal 203** [DOC-IBM
-Toolkit 4.5 `H/bseord.h`:389`] - added 2026-08-27, previously absent from this
-document, which named only the 32-bit ordinal 110. Its declaration is scarce and worth pinning:
+Toolkit 4.5 `H/bseord.h`:389`], beside the 32-bit ordinal 110. Its declaration is scarce and worth pinning:
 the **only** one in the DDK is DDK `video/rel/os2c/include/base/os2/
 16bit/bsedos16.h:969` (IBM's own `ulReserverd` typo preserved above), which also shows the
-exported name is `Dos16ForceDelete` at `:802` (~~`:850`~~ - CORRECTED 2026-08-27, Rule 1.7:
-the claim was true and only the line was wrong; `:850` is the *next* ordinal's
-`#define DosSetFileMode Dos16SetFileMode`, cited correctly as `:850` below, so do not "fix" that
-one to match this). It is **absent from Watcom's entire `os21x` tree
+exported name is `Dos16ForceDelete` at `:802` (not `:850`, which is the *next* ordinal's
+`#define DosSetFileMode Dos16SetFileMode`, cited as `:850` below). It is **absent from Watcom's entire `os21x` tree
 and from MASM60's `BSEDOS.INC`**, so a search of either alone reports it as not existing.
 IBM's argument-byte count is 8, the same as `DosDelete`'s - `pre_sci(8)` [OBS-RE]. The DDK's MASM prototypes give the
 calling convention, which no other source states - `DosDelete PROTO FAR PASCAL pszFName:PSZ,
@@ -583,28 +550,21 @@ headers. It is a real export, not a compatibility alias: none of these names app
 binding - `PUSH@ ASCIIZ FileName / PUSH WORD NewAttribute / PUSH DWORD 0 / CALL DosSetFileMode`,
 4+2+4 = 10, reserved at the lowest address [DOC-IBM `$OS2_EDM2/os2books/prcp/495_L2H_DosSetFileMode.html`].
 
-~~Its `ulReserved` semantics are **not established** - the measurements above cover ordinals 60
-and 67 only, and a sibling licenses nothing.~~ **MEASURED 2026-08-27 (Rule 1.7) - see the table
-below, which now covers ordinals 84 and 203 as well. It behaves exactly as ordinals 60 and 67 do,
-and that was established by measuring it rather than by inheriting from them.**
+Its `ulReserved` behaves exactly as ordinals 60 and 67 do - measured for itself, not inherited from
+them (the table below covers ordinals 84 and 203).
 
 **No IBM prose states what a nonzero `ulReserved` does.** Searched the CP Guide and Reference
-(`cpgref`, `cp1`, `cp2`, `cp3`), the Toolkit 4.5 `BOOK/` set and the DDK: `BSEDOS.INC` names the
+(`cpgref`, `cp1`, `cp2`, `cp3`), the 16-bit CP Reference (`$OS2_EDM2/os2books/prcp/`), the Toolkit 4.5
+`BOOK/` set and the DDK: `BSEDOS.INC` names the
 parameter and says nothing about its semantics, and `cpgref` documents only the 32-bit forms,
 which have no such parameter. Recorded as a negative result so it is not searched for again.
 
-> **CORRECTED 2026-08-27 (Rule 1.7) - the claim survives, but its SEARCH SET was too small and
-> the omission changes what the 87 is.** The set above leaves out `$OS2_EDM2/os2books/prcp/`,
-> the **16-bit** CP Reference - the only edition that documents the 16-bit signature at all, and
-> therefore the one edition that could have spoken to this parameter. It states, for **both**
-> calls, *"Reserved (ULONG) - input - Reserved and must be set to zero"*
-> (`088_L2_DosMove.html`, `022_L2_DosDelete.html`). The literal claim is still true - IBM says
-> what you must pass, never what happens if you do not - so the 87 remains `[OBS]`. What
-> changes is that the measured rejection is now **explained** by a documented requirement rather
-> than merely observed against silence. Repair the search set before re-asserting the negative.
+> `prcp`, the only edition that documents the 16-bit signatures, says for **both** `DosMove` and
+> `DosDelete` only *"Reserved (ULONG) - input - Reserved and must be set to zero"* (`088_L2_DosMove.html`,
+> `022_L2_DosDelete.html`): what you must pass, never what happens if you do not. So the 87 stays `[OBS]`,
+> a documented requirement being enforced.
 
-> **SEARCH SET REPAIRED AND RE-RUN 2026-08-27, for ordinals 84 and 203 this time, and the
-> negative survives.** `prcp` has a full page for **ordinal 84** -
+> **Ordinals 84 and 203: the negative holds.** `prcp` has a full page for **ordinal 84** -
 > [DOC-IBM `$OS2_EDM2/os2books/prcp/145_L2_DosSetFileMode.html`] - and it says exactly the same
 > thing and no more: *"Reserved (ULONG) - input - Reserved must be set to zero."* What it adds is
 > a **SECOND, UNRELATED MEANING FOR 87 ON THIS ORDINAL**, which is a hazard for anyone designing
@@ -693,8 +653,7 @@ module; capture retained project-side) [OBS]:
 | `DosForceDelete` | `0x00010000` (high word only) | **same** nonexistent path | **87** |
 | `DosForceDelete` | 1 | existing file | 87, and the file is **still there** afterwards |
 
-The ordinal-84 and ordinal-203 rows were added 2026-08-27 from a second full capture of the same
-probe. Each was measured **for itself**: a sibling licenses nothing, which is the same standard
+The ordinal-84 and ordinal-203 rows come from a second full capture of the same probe. Each was measured **for itself**: a sibling licenses nothing, which is the same standard
 that had all three of the directory family measured rather than two inferred from one. Every
 ordinal-84 case passes `usAttr = FILE_NORMAL` (0x0000) and never `0x08`/`0x10`, so the
 volume-label/subdirectory 87 documented above is excluded by construction rather than by
@@ -704,8 +663,7 @@ All four ordinals therefore validate the word `[OBS]`, and the reserved rejectio
 precedence over the path outcome** `[OBS]` - the same path answers 2 with `ulReserved = 0` and 87 with
 `ulReserved = 1`, so the word is read and its answer wins.
 
-**A FIFTH ORDINAL, added 2026-08-30 (Rule 1.7 - the "all four" above is kept because it is what
-had been measured when it was written): `DosQFileMode`, ordinal 75, behaves the same way** `[OBS]`
+**A fifth ordinal, `DosQFileMode` (75), behaves the same way** `[OBS]`
 (Warp 4.50; capture retained project-side). It is 16-bit-only -
 `USHORT APIENTRY DosQFileMode(PSZ, PUSHORT, ULONG)` [DOC-IBM
 Open Watcom 1.9 `h/os21x/bsedos.h:343`], with no 32-bit counterpart in the Warp-4.5 Toolkit - and
@@ -1511,8 +1469,7 @@ by other openers of the file until it is unlocked. It is not a whole-file share 
 the whole-file mechanism, ranges are the fine-grained one). [DOC-IBM `bsedos.h:967`; DOC - CP
 Reference `DosFileLocks` remarks]
 
-> **CORRECTED (Rule 1.7):** this paragraph also said *"the lock is advisory between processes"*.
-> It is **mandatory**: IBM's access table has a non-owner's read and write of an exclusive range,
+> The lock is **mandatory**, not advisory between processes: IBM's access table has a non-owner's read and write of an exclusive range,
 > and everyone's write of a shared range, wait and then fail [DOC-IBM `cp1.txt`, "DosSetFileLocks -
 > Remarks"], and that is what was measured (below). Nothing has to cooperate for the lock to bite.
 
@@ -1885,12 +1842,10 @@ doing double duty. `32769` and `32767` bracket it on either side, one variable e
 and it is the sharpest of them:**
 
 1. **The initial 50 is a system default, not an invariant.** This process started at **20**.
-   ~~inherited from its parent command processor - which the same paragraph allows for ("or the
-   parent process").~~ Nothing may treat 50 as a constant.
+   Nothing may treat 50 as a constant.
 
-   **THE ATTRIBUTION IS REFUTED, 2026-09-06 (Rule 1.7 - struck, not deleted, because the
-   reasoning was plausible and the next reader will reach for it too).** The parent command
-   processor does not supply the 20. Measured 2026-09-06 on OS/2 4.50 (WSeB Convenience
+   **The parent command processor does not supply the 20**, though the same paragraph allows for
+   one ("or the parent process"). Measured 2026-09-06 on OS/2 4.50 (WSeB Convenience
    Package), kernel Internal revision 14.089_SMP: one probe binary, launched twice, minutes
    apart, changing one thing - once *through* `CMD.EXE` and once directly, with no command
    processor anywhere in the chain. Both runs report a starting count of **20**. Taking the
@@ -1916,11 +1871,9 @@ and it is the sharpest of them:**
    indistinguishable by measurement alone - it is the structure, not the captures, that
    answers it.
 2. **There is a hard ceiling at exactly 32768**, and exceeding it gives `87`, not the `8
-   ERROR_NOT_ENOUGH_MEMORY` the documented rc list makes plausible. ~~Whether 32768 is
-   architectural or per-machine is **not established** - one build, one machine.~~
+   ERROR_NOT_ENOUGH_MEMORY` the documented rc list makes plausible.
 
-   **SETTLED 2026-09-06 (Rule 1.7): it is architectural, and it is a literal in the kernel's own
-   guard.** The worker behind `DosSetMaxFH` sets its return to `87` *first* and then tests the
+   **It is architectural, a literal in the kernel's own guard.** The worker behind `DosSetMaxFH` sets its return to `87` *first* and then tests the
    request against `0x8000`, jumping straight to that pre-set return when the request is larger:
    so the request must be **<= 32768**, and **that is also why the answer is 87** - exceeding the
    bound skips every path that would replace the default. `[OBS-RE]`. **The method has two steps that carry
@@ -1960,13 +1913,11 @@ query first and then to set"*). A 16-bit program has neither the query nor a way
 ceiling, so its only safe pattern is to ask for what it needs, once, and check the rc.
 
 **Not measured, and worth stating so nobody assumes it**: what happens to a lowering when the
-process already holds more open handles than the requested maximum; ~~and whether
-`DosSetRelMaxFH` with a negative increment obeys the same current-count rule or the inherited
-one.~~
+process already holds more open handles than the requested maximum.
 
-**The `DosSetRelMaxFH` half of that is ANSWERED, 2026-09-06 - and the answer is "neither"
-(Rule 1.7).** The relative form is a different contract from the absolute one, in IBM's text and
-in the code, and reading one off the other is the mistake this note was guarding against:
+**`DosSetRelMaxFH` with a negative increment obeys neither the current-count rule nor the inherited
+one.** The relative form is a different contract from the absolute one, in IBM's text and in the
+code, so do not read one off the other:
 
 - IBM documents a decrease here as **advisory**: *"The system treats a decrease in the maximum
   number of file handles as an advisory request that may or may not be granted"*, and *"The
