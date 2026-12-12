@@ -30,14 +30,6 @@ copy of the DLL code, and the code in a DLL can be changed without re-linking th
 use it. [DOC - GG24-3774 "Dynamic Link Libraries".] A program resolves the external references to
 a DLL's exported entry points in one of two ways:
 
-> **Provenance corrected 2026-08-31 (Rule 1.7), third pass.** 1 claim here
-> was tagged `[OBS-RE]` and is now `[OBS]`. **No claim changed.** The
-> discriminator is the METHOD, not the subject: `[OBS-RE]` names RE of a binary
-> or the kernel debugger; `[OBS]` names a program run on real OS/2 whose result
-> was recorded.  A ring-3 probe that *reads memory* is still a capture -
-> you re-verify it by running the probe again, not by reading bytes - and that
-> edge is what made this look like `[OBS-RE]`. Found on review: the earlier sweeps' keyword list did not match "observed on" or
-> "on a live", so this sat outside a bound that claimed to cover it.
 
 > **A DLL's objects are placed once, system-wide; later processes attach to that placement.**
 > `[OBS]` "The same memory-resident copy" has a consequence that is easy to miss when
@@ -164,14 +156,13 @@ and repeat. [DOC - EDM2 "DosQueryProcAddr".]
 |---|---|---|
 | `NO_ERROR` | `0` | Address returned in `*ppfn` |
 | `ERROR_INVALID_HANDLE` | `6` | `hmod` is not a valid loaded-module handle |
-| ~~`ERROR_INVALID_NAME`~~ | ~~`123`~~ | ~~`pszName` does not name an export of the module~~ - see the correction below |
 | `ERROR_INVALID_ORDINAL` | `182` | `ordinal` does not name an export of the module |
 | `ERROR_ENTRY_IS_CALLGATE` | `65079` | The entry point is reachable only via a call gate |
 
 [DOC - EDM2 "DosQueryProcAddr".]
 
-> **CORRECTED (Rule 1.7):** for a name the module does not export, real OS/2 returns **127
-> `ERROR_PROC_NOT_FOUND`**, not 123, and leaves `*ppfn` untouched [OBS - measured on Warp Server
+> For a name the module does not export, real OS/2 returns **127
+> `ERROR_PROC_NOT_FOUND`**, not 123 (`ERROR_INVALID_NAME`), and leaves `*ppfn` untouched [OBS - measured on Warp Server
 > for e-business 4.50, kernel revision 14.089, against a DLL of the probe's own]. A by-name lookup
 > on `DOSCALLS` likewise returns 127. Code that tests for 123 to mean "no such export" never sees
 > it.
@@ -450,9 +441,8 @@ module's entry in front of the others of its order, so the routines run **path-l
 oldest first, then `LIBPATH` modules oldest first**, "oldest" being when the module was entered in
 the chain. Termination order is therefore **not** the reverse of initialization order.
 `DosFreeModule`'s terminations, for the modules a free lets go, run in the same order.
-~~**Not established:** whether a module is entered in the chain before or after the modules it
-imports, so whether dependants terminate before their dependencies.~~ **Measured [OBS], WSeB 4.50,
-kernel 14.104a SMP (OS2KRNL md5 1af21b66), 2026-10-30: dependants terminate first.** A program importing A, which imports B,
+**Dependants terminate before their dependencies** [OBS], WSeB 4.50, kernel 14.104a SMP (OS2KRNL md5
+1af21b66), 2026-10-30. A program importing A, which imports B,
 which imports C (each `INITINSTANCE TERMINSTANCE`), is initialized C, B, A, then runs; at its exit
 the terminations run A, B, C. `DosFreeModule` of A, loaded at run time with the same chain, also
 runs A, B, C. The path/`LIBPATH` order above was measured on the same build and holds: three
@@ -621,7 +611,7 @@ build, not of the API.
 | Module | What it really is |
 |---|---|
 | `PMWIN.DLL` | **Almost entirely forwarders into `PMMERGE`.** On Warp Server for e-business CP2 (XR04503) it is ~11 KB with **738 entry-table slots, every one a forwarder, and one imported module: `PMMERGE`**. It contains essentially no code. |
-| `PMGPI.DLL` | **Real code, not a thin layer** (corrected; an earlier revision of this row called it "likewise thin over `PMMERGE`" by analogy with `PMWIN` - natural, but wrong). On WSeB CP2: **638 entry-table slots** - 294 16-bit entries, 343 32-bit, 1 forwarder (slot 399 -> `PMMERGE`) - with only **298 names**: every 16-bit entry and 4 of the 32-bit ones. The 32-bit API (`Gpi32CharString` #358, `Gpi32QueryFontMetrics` #453, ...) is **unnamed** and bound by ordinal only, so the ordinals in `bseord.h` are the only map. Imports `PMMERGE`, `DOSCALLS`, `PMGRE`, `PMWIN` and others. [OBS-RE - `lx_export.py`, name tables read directly] |
+| `PMGPI.DLL` | **Real code, not a thin layer** over `PMMERGE`, though the analogy with `PMWIN` invites that reading. On WSeB CP2: **638 entry-table slots** - 294 16-bit entries, 343 32-bit, 1 forwarder (slot 399 -> `PMMERGE`) - with only **298 names**: every 16-bit entry and 4 of the 32-bit ones. The 32-bit API (`Gpi32CharString` #358, `Gpi32QueryFontMetrics` #453, ...) is **unnamed** and bound by ordinal only, so the ordinals in `bseord.h` are the only map. Imports `PMMERGE`, `DOSCALLS`, `PMGRE`, `PMWIN` and others. [OBS-RE - `lx_export.py`, name tables read directly] |
 | `PMMERGE.DLL` | The actual window manager + GPI engine + GRE dispatch. |
 | `PMCTLS.DLL` | **Real code.** Owns the standard dialogs: `WINFONTDLG` @2, `WINDEFFONTDLGPROC` @3, `WINFILEDLG` @4, `WINDEFFILEDLGPROC` @5, `WINFREEFILEDLGLIST` @6. 287 entry-table slots (254 32-bit, 33 16-bit, 24 of them named), **zero** forwarders. Also the multi-line edit control and the container (`PMMLE.DLL` imports only `PMCTLS`). |
 | `PMSDMRI.DLL` | **Resource-only** - 0 exports, 0 imports, one read-only data object. Holds the standard dialog *templates* (the file dialog is `RT_DIALOG` id 256) and nothing else. |
