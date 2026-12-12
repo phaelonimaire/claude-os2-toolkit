@@ -94,8 +94,12 @@ carries the 6-byte tag `"Snoop\0"` where kernel list entries carry their own 6 b
   `INT 1Ah`. It attaches to `OEMHLP$` (`DevHlp_AttachDD`) and far-calls its IDC entry with a
   generic IOCtl packet, function `0Bh` (`OEMHLP_PCI`): subfunction 0 queries the BIOS (last bus
   number at data `+4`), 3 reads and 4 writes a register (`bus`, `dev*8+fn`, register, size 1/2/4).
-  The packet's category byte is 0, where the documented application IOCtl is category 80h; that
-  `OEMHLP$` ignores the category on the IDC path is inferred, not read [INF].
+  The packet's category byte is 0, where the documented application IOCtl is category 80h. `OEMHLP$`
+  ignores it on the IDC path [OBS-RE]: the IDC entry is the Strategy routine and its IOCtl arm tests no
+  category; only the EISA and PCI arms read the byte, to skip their buffer checks when it is 0
+  (unpublished notes). Shipped drivers use both: category 0 (`IBM1S506`, `CMD640X`, IBM's USB host
+  drivers, `PCIBUS.SNP`) and 80h (the Adaptec, BusLogic, I2O and DPT drivers, Veit Kannegieser's
+  `PCIBUS.SNP`).
 - **The walk.** For each bus and device 0-31: read dword 0 (`FFFFFFFF` = absent), then the header
   type at `0Eh`. If bit 7 is set, functions 0-6 are scanned, otherwise only 0. **Function 7 of a
   multifunction device is never scanned** (the function count is returned as 7, not 8).
@@ -296,6 +300,13 @@ component creates it was not established [unverified]. The VirtualBox guest's fi
 5. A trial `RMAllocResource` / `RMDeallocResource` to check nobody else claimed it.
 6. Create the driver's own adapter, device and logical-device nodes.
 
+**Which IDs the shipped drivers search for** [OBS-RE] (unpublished notes, Warp 4.5, eCS 2.0, ArcaOS 5.0):
+`COM.SYS` searches `CURRENT` for EISA `PNP0500`, by `DeviceID` then by `CompatibleID`; `IBM1S506.ADD` for
+`PNP0600`; the Crystal audio drivers by vendor only; `ICHCSND.SYS` by a PCI ID; others search the physical
+tree by key (`"SERIAL*"`, `"PCMCIA*"`, `"PCI_Bus_0"`, `"DSKT_*"`). It matters because ACPI firmware
+commonly reports a PS/2 mouse as `PNP0F13` and a 16550 UART as `PNP0501`, where the snoopers record
+`PNP0F03` and `PNP0500` [INF]; whether a driver given the ACPI ID would find its device depends on it.
+
 A PCI driver would search with `RM_IDTYPE_PCI` and `vendor << 16 | device`, and still has to find
 its bus/device/function itself (section 3.1) [INF]. On the VirtualBox guest the drivers' adapters match the
 snooper records: `KBD_0` reuses `IBMKBD.SNP`'s ports and IRQ, `AUX_0` reuses `MOUSE.SNP`'s name but
@@ -318,18 +329,13 @@ claimed resources (`/SO` sorts by owner), `/HW` the hardware tree.
 
 ## 6. Not established
 
-1. ~~That `OEMHLP$` ignores the category byte on its IDC path (section 3.1).~~ Settled [OBS-RE]: the IDC
-   entry is the Strategy routine and its IOCtl arm tests no category; only the EISA and PCI arms
-   read the byte, to skip their buffer checks when it is 0 (unpublished notes). Shipped drivers use both: category 0 (`IBM1S506`, `CMD640X`, IBM's USB host drivers,
-   `PCIBUS.SNP`) and 80h (the Adaptec, BusLogic, I2O and DPT drivers, Veit Kannegieser's
-   `PCIBUS.SNP`) (section 15 there).
-2. Whether `ISAPNP.SNP`'s PnP BIOS / ESCD path is dead (section 3.2).
-3. The conflict rules of levels 1-3 (section 4.1).
-4. The fields of an ISA PnP detected node beyond those listed (vendor ID, serial number); a capture
+1. Whether `ISAPNP.SNP`'s PnP BIOS / ESCD path is dead (section 3.2).
+2. The conflict rules of levels 1-3 (section 4.1).
+3. The fields of an ISA PnP detected node beyond those listed (vendor ID, serial number); a capture
    on hardware with ISA PnP cards would settle it.
-5. What creates the live `MOUSE.SNP` driver node that makes `PREVIOUS.DAT` grow (section 4.3). A breakpoint
+4. What creates the live `MOUSE.SNP` driver node that makes `PREVIOUS.DAT` grow (section 4.3). A breakpoint
    on `RESOURCE.SYS`'s `RMCreateDriver` on a level-0 boot would settle it.
-6. What the snoopers record on real hardware. No capture exists: it needs a full-detection boot
+5. What the snoopers record on real hardware. No capture exists: it needs a full-detection boot
    (F5, or the file removed) with the shipped `SNOOP.LST`. On a machine booted through a
    compatibility BIOS, such a capture also reflects that BIOS. `PCIBUS.SNP` scans as many buses as
    the BIOS's PCI services report through `OEMHLP$` (subfunction 0). The IDs and class codes it reads
@@ -338,12 +344,6 @@ claimed resources (`/SO` sorts by owner), `/HW` the hardware tree.
    `C0000h`-`DFFFFh` [INF]. From the code, `PCIBUS.SNP` would give
    every device with a 64-bit memory BAR no memory resource, and would reach buses behind PCI
    bridges only if `OEMHLP$` reports them [INF].
-7. ~~Which PnP IDs each shipped driver searches for.~~ Read [OBS-RE] (unpublished notes, Warp 4.5, eCS 2.0, ArcaOS 5.0): `COM.SYS` searches `CURRENT`
-   for EISA `PNP0500`, by `DeviceID` then by `CompatibleID`; `IBM1S506.ADD` for `PNP0600`; the
-   Crystal audio drivers by vendor only; `ICHCSND.SYS` by a PCI ID; others search the physical tree
-   by key (`"SERIAL*"`, `"PCMCIA*"`, `"PCI_Bus_0"`, `"DSKT_*"`). The original question: ACPI firmware commonly reports a PS/2 mouse as
-   `PNP0F13` and a 16550 UART as `PNP0501`, where the snoopers record `PNP0F03` and `PNP0500`
-   [INF]; whether a driver given the ACPI ID would find its device depends on that.
 
 ## 7. The Resource Manager's interfaces [OBS-RE unless tagged]
 
