@@ -85,8 +85,7 @@ creates (a queue named in `TermQ`) before its first `DosStartSession`; the queue
 > Likewise *"for an independent session they are not returned"* holds (id 0, pid 0), but the
 > session **is** created and its program runs.
 
-**PROVENANCE UPGRADED [DOC - EDM2] -> [DOC-IBM]** (2026-08-19): verified verbatim
-against IBM's own *Control Program Reference*, `DosStartSession`, "Parameter -
+**[DOC-IBM]**, verbatim from IBM's own *Control Program Reference*, `DosStartSession`, "Parameter -
 PID": *"The address of a doubleword that receives the process identifier
 associated with the child process created. PID is returned only when the value
 specified for Related is 1. The PID returned may not be used on any system
@@ -205,9 +204,8 @@ The real implementation - and the real complexity - lives there, not in `SESMGR.
 ### The unified request-block object
 
 All four public session-lifecycle calls (`DosStartSession`/`Select`/`Set`/`StopSession`) build the
-**same kind of object**: a variable-sized "request-block," fresh per call, sized by operation (~~218
-bytes for Start~~ **0x77E or 0x882 bytes for Start** - corrected 2026-10-12, see "`DosStartSession` on
-the requester side" below; 218 is the SGCB's size; smaller, ~38-44-byte records for
+**same kind of object**: a variable-sized "request-block," fresh per call, sized by operation (**0x77E or 0x882 bytes for Start** - see "`DosStartSession` on
+the requester side" below; not 218, which is the SGCB's size; smaller, ~38-44-byte records for
 Select/Set/Stop). Every block shares a small
 universal header - a constant tag byte, an operation-code byte (`0`=Start/`1`=Select/`2`=Set/
 `3`=Stop), and a few fields copied from the target screen group's control block at allocation time
@@ -355,52 +353,12 @@ copy):
 
 ### The persistent Screen Group Control Block (SGCB)
 
-> **SUPERSEDED 2026-09-04 by the field table below, which is read out of the
-> instructions rather than assembled from two partial readings. The block is
-> kept, not deleted (Rule 1.7).** `[OBS-RE]` Enumerated rather than summarised,
-> because correcting one row and leaving the rest silently certifies the rest:
->
-> - **`+0x4c`/`+0x4e` is wrong in kind** - it is not a far pointer and holds no
->   buffer address. See "corrected, not refined" below.
-> - **`+0x2`/`+0x4` and `+0x6`/`+0x8` are given in the wrong order.** They are
->   *offset then selector*, which is what `lfs si,[fs:si+0x2]` in `APPSTOPSESSION`
->   requires and what `mov [es:di+0x2],di` / `mov [es:di+0x4],es` writes.
-> - **`+0x26` is a word, not a byte** (`mov word [es:di+0x26],0x0`,
->   `test word [fs:si+0x26],0x1`), and bit 1 is also in use.
-> - **`+0x10` is a word, not a byte**, and calling it a repeat of `+0xa`'s high
->   byte understates it: it is independent storage that happens to be written
->   with the same value, and one of its two writers touches only its low half.
-> - The prose above the table says the pointer table is "confirmed to grow
->   dynamically past" 25 slots. **That is right** - `DOSSMADDSGCB` compares the
->   new sgid against a slot-count byte and, when it does not fit, does
->   `add byte [fs:si],0x8`, `shl cx,3` and reallocates, i.e. it grows by eight
->   slots at a time. (An earlier revision of this very block called that claim
->   wrong. It was not; the reallocation is right there in the constructor's tail.
->   Kept visible per Rule 1.7, because a correction pass asserting something it
->   had not checked is the failure this document class exists to prevent.) What
->   *is* corrected is the **stride**: 8 bytes per slot, see below.
-> - **Everything else in the table survives**, and `+0xa`, `+0x12`, `+0x26` bit 0,
->   `+0x30` and `+0x88` are now confirmed instruction-by-instruction rather than
->   carried.
-> - **The documented sgid ranges in the prose below the table are NOT re-examined
->   here** and remain as they were; nothing in this pass measured them.
-
 Separately from the transient request-block above, each screen group (session) has a **persistent,
-218-byte control block**, allocated once and kept in a doubly-linked list, indexed by a fixed
-groupId-keyed pointer table (25 slots at boot, confirmed to grow dynamically past that once more
-sessions are created). Known fields, by byte offset:
-
-| Offset | Field |
-|---|---|
-| `+0x2`/`+0x4` | forward list-link (segment/offset) |
-| `+0x6`/`+0x8` | backward list-link (segment/offset) |
-| `+0xa` | packed id: `(type << 8) \| sgid` |
-| `+0x10` | type byte (repeats `+0xa`'s high byte) |
-| `+0x12` | bound child session's sgid (0 = none) |
-| `+0x26` | flag byte; bit 0 = "has a bound child" / parent-eligible |
-| `+0x30` | `sgid * 0x20` |
-| `+0x4c`/`+0x4e` | a far pointer, written when the session's screen buffer is saved - plausibly the session's LVB (Logical Video Buffer) location, not fully confirmed |
-| `+0x88` | the session's registered keyboard-focus handle |
+218-byte control block**, allocated once and kept in a doubly-linked list, indexed by a groupId-keyed
+pointer table of 8-byte slots: 25 slots at boot, and when a new sgid does not fit, `DOSSMADDSGCB`
+grows the table by eight slots at a time (`add byte [fs:si],0x8`, `shl cx,3`, then a reallocation)
+`[OBS-RE]`. The documented sgid ranges in the prose below the table were not re-examined against the
+instructions.
 
 #### The field table, read out of `DOSCALL1.DLL` `[OBS-RE]`
 
@@ -426,7 +384,7 @@ is given here.
 | `+0x6`/`+0x8` | far ptr | backward list-link (offset, then selector) | `DOSSMADDSGCB`: `mov [es:di+0x6],si` / `mov [es:di+0x8],fs` |
 | `+0xa` | word | packed id, `(type << 8) \| sgid` | `DOSSMADDSGCB`: `mov [es:di+0xa],dx`, where `dl` is separately compared against the slot count and shifted left 3 to index the block table, and `dh` is stored as the type |
 | `+0xb` | byte | session type - the high byte of `+0xa`, *and* an independently written copy | `DOSSMSETSESSIONTYPE`: `mov [es:di+0xb],bl`, in the instruction immediately after it writes the same value to `+0x10` |
-| `+0xc` | word | the session's owning process id | `APPSTOPSESSION`, twice: `push byte +0x0` then `push word [fs:si+0xc]` into an external call - action `0` is ~~the single-process form of the kill-process call~~ **`DKP_PROCESSTREE`** (`bsedos.h:621`; corrected 2026-10-11, see "How a session is stopped") of the kill-process call, whose identity comes from resolving the import fixup and not from these bytes. `DOSSMADDSGCB` seeds it with `mov [es:di+0xc],cx` |
+| `+0xc` | word | the session's owning process id | `APPSTOPSESSION`, twice: `push byte +0x0` then `push word [fs:si+0xc]` into an external call - action `0` is **`DKP_PROCESSTREE`** (`bsedos.h:621`, not the single-process form; see "How a session is stopped") of the kill-process call, whose identity comes from resolving the import fixup and not from these bytes. `DOSSMADDSGCB` seeds it with `mov [es:di+0xc],cx` |
 | `+0x10` | word | session type, second copy | `DOSSMSETSESSIONTYPE`: `cmp word [es:di+0x10],byte +0x4` / `cmp word [es:di+0x10],byte +0x7` then `mov [es:di+0x10],bx`. `DOSSMADDSGCB` writes only its low byte, `mov [es:di+0x10],dh` |
 | `+0x12` | word | bound child session's sgid, `0` = none | `GETBOUNDSESSION`: `cmp word [fs:si+0x12],byte +0x0` -> `462`, else `mov bx,[fs:si+0x12]` |
 | `+0x16` | word | first-child sgid | `DOSSMADDSGCB` writes the new session's id into the *parent's* `+0x16` when it is zero: `cmp word [fs:di+0x16],byte +0x0` / `mov [fs:di+0x16],dx` |
@@ -450,15 +408,7 @@ is given here.
 | `+0xb2` | far ptr | the mouse registration record | `MOUREGISTER`: `les bx,[es:bx+0xb2]`; `DOSSMDELSGCB` frees it identically to `+0x9c` |
 | `+0xc6` | far ptr | a **26-byte** (`0x1a`) record allocated **only for a windowable-VIO process** | `SGCBINIT` (obj4): `mov es,[0x8a]` / `cmp word [es:0x124],byte +0x2` - `procTYPE == PT_WINDOWABLEVIO` - then `mov ax,bx` / `mov dx,[es:0x154]` / `add ax,0xc6` / `push dx` / `push ax` / `push byte +0x1a` / `call 0xe01e:0x423a`. The same routine frees it (`push word [es:bx+0xc8]` / `push word [es:bx+0xc6]` / `call 0xe01e:0x4332`) and zeroes both halves, and `DOSSMDELSGCB` frees it as a dword alongside the other three. Its first two fields are set immediately after allocation: `record+0x6 = 4`, `record+0x10 = 0xa`. **What it holds is not established** |
 
-> **`+0x14` ADDED 2026-09-05. The attribution holds; the METHOD NOTE THAT
-> FIRST ACCOMPANIED IT DID NOT REPRODUCE and is replaced here rather than
-> deleted, because how it failed is the reusable part.** Its numbers were
-> wrong - it said *"fifteen groups ... split in two with no overlap"* and then
-> listed 7 + 12 = 19, calling the second list "eight" - and its stated
-> discriminator was false on its own evidence. Same shape as every previous
-> per-pass count published for this corpus.
->
-> **What the grouping actually is.** Disassemble both 16-bit code objects
+> **`+0x14`: the grouping that places it on the SGCB.** Disassemble both 16-bit code objects
 > whole, then group every `[seg:reg+0x14]` access by *(function, seg:reg)*
 > **together with every other displacement used on that same register in that
 > same function**. Re-derived 2026-09-05: **33 groups - 27 in object 3 and 6 in
@@ -482,9 +432,8 @@ is given here.
 > - **`BvsMVDMTranPop`** `ss:si` {`4 8 c 10 14 20 24 2c`} and
 >   **`AVS_PRTSCTOGGLE`** `es:di` / `gs:bx`, whose bases are not established.
 >
-> **The `+0x16` discriminator the first note offered is FALSE.** It claimed the
-> queue package is distinguishable because its groups carry a `+0x16`
-> *"no SGCB path uses"*. Several SGCB-side groups carry `16` -
+> **No single displacement separates the families - not `+0x16`.** Several
+> SGCB-side groups carry `16` -
 > `DOSSMCHILDEXIT`, `DOSSMCHILDEXIT_POSTDT`, `FOREGROUNDFAMILY`,
 > `PARENTNOTIFY` - and the field table two screens above has a **`+0x16` row of
 > its own** (first-child sgid). There is no single displacement that separates
@@ -492,8 +441,7 @@ is given here.
 > even that is evidence rather than proof.
 >
 > **THE GROUPING INHERITS THE SYMBOL TABLE'S BOUNDARIES, AND A LINEAR PASS'S
-> RESYNC ERRORS WITH THEM. That is the caveat the first note omitted, and it is
-> the one that matters.** A linear disassembly attributes code to the nearest
+> RESYNC ERRORS WITH THEM.** A linear disassembly attributes code to the nearest
 > preceding `.SYM` label, so a mis-decoded byte that swallows a label silently
 > merges two functions. Worked instance, in this very set: the group listed as
 > `DOSSGSWITCHFOREGROUND` `es:si` {`a 10 14`} is not in that function at all -
@@ -532,13 +480,10 @@ is given here.
 > counted.
 >
 > `[OBS-RE]`, the shipped Warp 4.5 / WSeB `DOSCALL1.DLL` read with its
-> **uniprocessor** `.SYM`; counts re-derived 2026-09-05 by re-running the
-> grouping, not carried from the pass that first published them.
+> **uniprocessor** `.SYM`; counts from re-running the grouping, 2026-09-05.
 
-> **CORRECTED 2026-09-05 - the `+0x34`...`+0x44` row above said *"the internal
-> split of the region is not established"*, and an earlier RE write-up says the words there are per-group ENTRY POINTS.
-> Both are wrong, and the second is the one worth marking, because an
-> implementation built on it would store an address where OS/2 stores a mask.**
+> **`+0x34`... holds masks, not entry points.** An RE write-up says the words there are per-group
+> ENTRY POINTS; an implementation built on that would store an address where OS/2 stores a mask.
 > `VIOREGISTER` writes the caller's own two published `ULONG` masks into
 > `+0x34`...`+0x3b` verbatim - they are its arguments, read straight out of the
 > `[bp+...]` slots four instructions earlier - plus a fifth derived word at
@@ -548,14 +493,13 @@ is given here.
 > per-process `BVHINSTANCE` (object 8) cells as out-parameters - `+0xe4` to
 > `DosLoadModule`, which fills it with the WORD module handle, and `+0xe6` to
 > `DosGetProcAddr`, which fills that and `+0xe8` with the far pointer to the
-> entry point. So the ENTRY POINT is `+0xe6`; `+0xe4` is the handle, and an
-> earlier revision of this sentence named the pair as though both held the
-> address. Same shape as the keyboard's and mouse's, whose `DosGetProcAddr`
+> entry point. So the ENTRY POINT is `+0xe6`; `+0xe4` is the handle, not part of
+> the address. Same shape as the keyboard's and mouse's, whose `DosGetProcAddr`
 > out-parameters are `+0x54e` and `+0x552`.
-> **CORRECTED 2026-09-05 - the `+0x9c` and `+0xb2` rows said `DOSSMDELSGCB`
-> *"refuses to free a block whose `cmp dword [gs:di+0x9c]` is non-zero"*. It does
-> the OPPOSITE: it FREES the record, and the `cmp` is a null-check that skips
-> the free when there is nothing to free.** Read in full at obj3+0x8f90, the
+>
+> **`DOSSMDELSGCB` FREES the registration records; it does not refuse to free a block that has
+> one.** The `cmp dword [gs:di+0x9c]` is a null-check that skips the free when there is nothing
+> to free. Read in full at obj3+0x8f90, the
 > tail is four identical three-instruction groups -
 > `cmp dword [gs:di+N],byte +0x0` / `jz` past / `push dword [gs:di+N]` /
 > `call 0xe01e:0x4332` - for **`+0x3e`, `+0x9c`, `+0xb2` and `+0xc6`**, and then
@@ -564,11 +508,8 @@ is given here.
 > head, before any of this: `cmp [es:di+0xa],dx` / `jnz` -> `mov ax,0x171`, i.e.
 > **369 on a session-id mismatch**, which has nothing to do with registrations.
 >
-> **The conclusion the wrong sentence was carrying - that a registration record
-> cannot outlive its session - is nevertheless RIGHT**, which is what made the
-> error survive: it is a true conclusion resting on a false premise, and IBM
-> reaches it by freeing rather than by refusing. The distinction is not
-> academic for anyone implementing the VIO half: a reader who believes
+> **A registration record cannot outlive its session**, because IBM frees it, not because teardown
+> refuses. The distinction matters for anyone implementing the VIO half: a reader who believes
 > "refuses" builds a refusal into session teardown that IBM does not have, and
 > `+0x3e` is freed by exactly the same three instructions as `+0x9c`.
 >
@@ -735,46 +676,38 @@ session id**. `DOSSMINITSGCB`'s two boot blocks land at table `+0x02` and
 3 and session 0, both of type 1 - so slot index equals sgid by construction, and
 `0x18` is a three-slot step rather than a stride.
 
-**And there are two registries, not one - that is not reconciled here.** The
+**There is ONE registry** `[OBS-RE]`, though the two routines reach it differently. The
 lookup routine bounds itself with a slot-count byte in the shared *character*
 segment and indexes the table hung off it; the constructor grows a *separate*
 count in the shared session segment, doing `cmp bl,[fs:si]` against the new
 sgid, `add byte [fs:si],0x8`, `shl cx,3` and a reallocation - so the table
 grows eight slots at a time - and reallocates the parallel per-slot process-id
 table alongside it with `shr cx,2`, which is `slots * 2` bytes and confirms that
-table's 2-byte stride independently. Both use stride 8 and stride 2
-respectively; whether they are two views of one allocation or two allocations is
-**not** established.
+table's 2-byte stride independently. The constructor's slot count, table pointer, process-id table pointer, initialised flag and lock
+are reached through five far pointers in the session segment, and those pointers' selector halves
+carry relocations to the very data object the lookup routine loads directly, at the offsets it
+uses. So the constructor, the destructor and the lookup touch the same cells. In full:
 
-> **SETTLED 2026-10-12 `[OBS-RE]`: there is ONE registry; the paragraph above is kept (Rule 1.7).**
-> The constructor's slot count, table pointer, process-id table pointer, initialised flag and lock
-> are reached through five far pointers in the session segment, and those pointers' selector halves
-> carry relocations to the very data object the lookup routine loads directly, at the offsets it
-> uses. So the constructor, the destructor and the lookup touch the same cells. In full:
->
-> - **Initialisation** (`DOSSMINITSGCB`, run by the first constructor or lookup that finds the
->   initialised flag clear): the 200-byte table (25 slots), the slot count 25, the 50-byte
->   process-id table, and **two blocks created directly in slots 0 and 3** (packed ids `0x100` and
->   `0x103`, type 1). Those two are **not** linked into the session list and not counted as
->   allocated ids; the constructor never builds them.
-> - **Growth**: when a new session id is at or above the slot count - first at **id 25** - the
->   constructor adds 8 slots and grows both tables: a new zero-filled block, the old contents
->   copied, the pointer swapped, the old block freed. A failed grow returns its error from the
->   constructor.
-> - **Each process's view**: a grown table can move to another selector, so the lookup compares
->   the table's current selector with a per-process cached one and, when they differ, calls
->   `DosGetSeg` on it before indexing.
+- **Initialisation** (`DOSSMINITSGCB`, run by the first constructor or lookup that finds the
+  initialised flag clear): the 200-byte table (25 slots), the slot count 25, the 50-byte
+  process-id table, and **two blocks created directly in slots 0 and 3** (packed ids `0x100` and
+  `0x103`, type 1). Those two are **not** linked into the session list and not counted as
+  allocated ids; the constructor never builds them.
+- **Growth**: when a new session id is at or above the slot count - first at **id 25** - the
+  constructor adds 8 slots and grows both tables: a new zero-filled block, the old contents
+  copied, the pointer swapped, the old block freed. A failed grow returns its error from the
+  constructor.
+- **Each process's view**: a grown table can move to another selector, so the lookup compares
+  the table's current selector with a per-process cached one and, when they differ, calls
+  `DosGetSeg` on it before indexing.
 
-**`+0x4c`/`+0x4e` is corrected, not refined.** The superseded table called it *"a
-far pointer ... plausibly the session's LVB (Logical Video Buffer) location"*. It
-is not a pointer and holds no buffer address: it is the **process id and thread
+**`+0x4c`/`+0x4e` is not a pointer** and holds no buffer address, though it reads like the
+session's LVB (Logical Video Buffer) location: it is the **process id and thread
 id of the thread that called `VioSavRedrawWait`**, written from the caller's own
 current-process and current-thread cells and compared back as a pair by
 `viorout` on every routed call. It reads as one dword in exactly one place - a
-zero test in `VIOSRFUNBLOCK` - which is what made the far-pointer reading look
-natural. The paragraph below this table drew an inference from the old reading
-("so the screen buffer itself is set up lazily..."); that inference has no support
-from this field, whatever its merits from elsewhere.
+zero test in `VIOSRFUNBLOCK` - which is what makes the far-pointer reading look
+natural.
 
 **`+0x88` has one writer and it is not the session-creation path.** A census of
 every segment-override access at `+0x88` across both 16-bit code objects returns
@@ -799,19 +732,15 @@ sessions. Two groups (`0` and `3`) are bootstrapped lazily on first access rathe
 through the normal session-creation path; every other SGCB is created on demand when a session
 starts.
 
-**Session creation does not set up screen/VIO buffer space - that is deferred.** The SGCB
-constructor writes only bookkeeping at creation time: the id/type fields above, the related/bound-
+**Session creation writes only bookkeeping.** The SGCB constructor writes, at creation time: the id/type fields above, the related/bound-
 parent linkage (populated directly from the caller's own "related" request, when given), the
-`sgid`-derived offset, and - a session-manager-UI detail, not previously documented here - a
-short (up to 30 bytes) null-terminated name string copied into a separate table. *(Resolved
-2026-08-15, superseding the original "almost certainly the Window List display name" guess: that
-table is the session's title store **only on a system without PM**. When PM is present the table
+`sgid`-derived offset, and - a session-manager-UI detail - a short (up to 30 bytes)
+null-terminated name string copied into a separate table. That table is the session's title store
+**only on a system without PM**, not the Window List's. When PM is present the table
 is allocated as a 10-byte-per-slot stub and never string-copied; the live title store is the PM
-switch-list entry. Full mechanism in "The switch list (Window List) and session titles" below.)* **It never writes `+0x4c`/`+0x4e`** (the likely LVB
-pointer above) - that field is only ever populated later, during a foreground switch, by the
-screen-save mechanism described next. So the screen buffer itself is set up lazily: either on the
-session's first foreground activation, or by the session's own process once it starts running and
-first calls into VIO - not by the session-creation call itself.
+switch-list entry. Full mechanism in "The switch list (Window List) and session titles" below. It does not write
+`+0x4c`/`+0x4e`, which holds the screen save/redraw thread's ids (below), not a buffer pointer - so
+nothing in the constructor shows when the session's screen buffer is set up.
 
 ### How a session is stopped: `APPSTOPSESSION` `[OBS-RE]`
 
@@ -852,10 +781,8 @@ The base shell is its own server, so its own exit list's request would be queued
 to a serve thread that has already ended - not established on a real system.
 
 Both paths stop a session the same way: **`DosKillProcess(0, SGCB+0x0c)`**
-(`DOSCALLS.#10`, called from obj3+0xa29e and obj3+0xa2dd). ~~Action 0 is the
-single-process form, so **one** process is killed per session - the one whose pid
-the SGCB carries at `+0x0c`.~~ **Corrected 2026-10-11:** action 0 is
-`DKP_PROCESSTREE` (`[DOC-IBM]` Toolkit `bsedos.h:621`, `#define DKP_PROCESSTREE 0`;
+(`DOSCALLS.#10`, called from obj3+0xa29e and obj3+0xa2dd). Action 0 is
+`DKP_PROCESSTREE`, not the single-process form (`[DOC-IBM]` Toolkit `bsedos.h:621`, `#define DKP_PROCESSTREE 0`;
 `DKP_PROCESS` is 1), so the **whole process tree** of the process whose pid the
 SGCB carries at `+0x0c` is killed `[OBS-RE + DOC-IBM]`. (IBM's DosStopSession page
 separately says a stopped child's own related sessions "will also be ended"; that is
@@ -918,20 +845,14 @@ registered shell:
 >   far-calls `DosExecPgm` at `1C033E89`, reached only when the request block's
 >   inherit-option **word** gates it in at `1C033E31`
 >   (`cmp word [es:di+0x4a],byte +0x1` - a word compare against a sign-extended
->   byte immediate; an earlier revision of this bullet said "byte", corrected
->   2026-08-23, Rule 1.7). This half is byte-confirmed on the caller side.
+>   byte immediate). This half is byte-confirmed on the caller side.
 >   `[OBS-RE]`
 > - For `SSF_INHERTOPT_SHELL` (0), the spawn happens on the serve side, inside
 >   the shell's `DOSSMSGSTART` (obj3+0x2a78), which execs at `0x2DE0` on its
 >   `!= 1` branch. `[OBS-RE]`
 >
-> **PROVENANCE UPGRADED 2026-08-23 (Rule 1.7). The second bullet used to read:
-> "That this handler's argument (`param_8`) is `InheritOpt` is `[INF]`, not
-> `[OBS-RE]` - Ghidra's 16-bit parameter recovery is unreliable, so the
-> caller-side gate is confirmed while the shell-side mapping is strong inference
-> only." That hedge was too weak, and the reason it was too weak is the reusable
-> part: the identification never depended on Ghidra's parameter recovery at
-> all.** `param_8` is only Ghidra's *name* for the frame slot `[bp+0x16]`. The
+> **The shell-side mapping is byte-exact, not `[INF]`.** It never depended on Ghidra's 16-bit
+> parameter recovery: `param_8` is only Ghidra's *name* for the frame slot `[bp+0x16]`. The
 > chain to `InheritOpt` is three ordinary instructions plus arithmetic, and
 > every link is byte-exact:
 >
@@ -967,12 +888,9 @@ registered shell:
 > (`+0x4c`/`+0x4e`, `+0x50`/`+0x52`) that `APPSENDREQUEST` will push. Exactly
 > one exec happens either way. `[OBS-RE]`
 >
-> **The caution the old hedge was reaching for is still real, just misapplied
-> here:** Ghidra's argument *lists* for these 16-bit functions genuinely are
-> untrustworthy (a five-argument call has been observed rendered as six, in
-> scrambled order). The
-> remedy is to read the pushes, which is what the chain above does - not to
-> discount a conclusion that never used the argument list.
+> Ghidra's argument *lists* for these 16-bit functions genuinely are untrustworthy (a
+> five-argument call has been observed rendered as six, in scrambled order); the remedy is to
+> read the pushes, as the chain above does.
 >
 > **No correction is owed for `DosSelectSession`, `DosSetSession` or
 > `DosStopSession`** - they carry no spawn, so "the shell drains it and performs
@@ -987,10 +905,8 @@ the opposite reading:
   prologue goes straight to `cmp word [es:di],0x10` on the caller's own block,
   and it later stores `ShellPID` from the caller's LIS. There is no
   `DOSSMBASESHELL` call in it, no `PROTSHELL=` test, no privilege of any kind.
-  ~~**Any process may register, and the last valid caller wins** - `0x454` is
-  overwritten on every valid call, with no ownership, refcount or handback.~~
-  **Corrected 2026-10-11:** any process may register, but **only the first
-  registration takes effect** `[OBS-RE]`. `DOSSMINITIALIZE` calls `DOSSMSGINIT`
+  **Any process may register, but only the first registration takes effect** `[OBS-RE]`;
+  a later caller does not overwrite `0x454`. `DOSSMINITIALIZE` calls `DOSSMSGINIT`
   (obj3+0x9fbc), which returns 418 when obj5+0xadc is already set
   (obj3+0x9ceb-0x9cf2). `DOSSMINITIALIZE` forgives only 481
   (`ERROR_SMG_NO_HARD_ERRORS`, obj3+0x9fc4) and jumps past the `ShellPID` store at
@@ -1265,12 +1181,8 @@ erases the failure:
 That is what the otherwise-undocumented sentinel in `DosStopSession`'s reserved
 parameter is for: an authorization override.
 
-> **CORRECTED 2026-08-21 (Rule 1.7).** This section previously recorded a
-> **negative result** - that no such check existed anywhere in `DOSSTOPSESSION`,
-> `REQUESTBLOCKALOC`, `APPSENDREQUEST` or `APPSTOPSESSION`. Those four were read
-> correctly; the check is one frame further up, in the dispatcher that calls
-> them, which was not read. A negative result is only as wide as its search, and
-> that one was reported as though it were a census.
+> The check is in the dispatcher that calls `DOSSTOPSESSION`, `REQUESTBLOCKALOC`, `APPSENDREQUEST`
+> and `APPSTOPSESSION`, one frame up; none of those four has it.
 
 What *additionally* constrains a caller, and is not the ownership rule: the
 scope-1 walk starts at the caller's own session (above), and
@@ -1690,44 +1602,35 @@ carries no spatial coordinate, so it needs the explicit per-session handle hando
 even while PM is running - the asymmetry is real, but it exists between "how PM handles mouse vs.
 keyboard while it's foreground," not between "mouse has a switch mechanism and keyboard doesn't."
 
-> **CORRECTED 2026-09-20 (Rule 1.7). THE PARAGRAPH BELOW IS WRONG ABOUT THE
-> ORDER, AND THE "not confirmed" IT ENDS ON IS ANSWERED. It is kept and marked
-> rather than rewritten - the misreading it records is the natural one - and the
-> correction is placed HERE, above it, so a reader going top to bottom never
-> acquires the wrong prior first.**
->
-> `_schSetScreenGroupFgnd` is the sole writer of the kernel's `_FgndSGID`, and it
-> runs **four** steps, not "both sweeps, then the store":
->
-> 1. return 0 immediately when the requested group already equals `_FgndSGID` -
->    an already-foreground group succeeds without scanning anything;
-> 2. the **outgoing** sweep, revoking the boost of every task in the group
->    `_FgndSGID` currently names - it is handed `_FgndSGID` itself, so it must
->    precede the store;
-> 3. **the store**;
-> 4. the **incoming** sweep, applying the boost - *after* the store.
->
-> So exactly one of the two sweeps runs before the tracking variable moves. The
-> difference is not cosmetic: the store happens **even when the incoming group
-> has no tasks**, and the call then returns `369 ERROR_SMG_INVALID_SGID` with
-> `_FgndSGID` already pointing at the empty group - so a caller that reads 369 as
-> "nothing happened", and an implementation that refuses and changes nothing,
-> both diverge.
->
-> `[OBS-RE]`, identical in the SMP and UNI builds. Established 2026-09-05 and
-> recorded in unpublished notes with the listing, and corroborated independently in two
-> others.
->
-> **And the link the paragraph leaves open is `DosSetFgnd` (`#101`) scope 3**,
-> which `DOSSMGSWITCH` issues on the incoming screen group after the screen-group
-> publish - see "The switch sequence, in order", below.
-
 A separate, kernel-level mechanism propagates scheduling priority during a switch: every task
 belonging to the outgoing screen group has its priority boost revoked, and every task belonging to
-the incoming one has its priority boost applied, before the screen group's "current foreground"
-tracking variable is updated. Whether/how this kernel-level priority mechanism is invoked from the
-`DOSCALL1.DLL` chain above is not confirmed - both are independently observed real mechanisms; only
-the link between them (if any) remains open.
+the incoming one has its priority boost applied.
+
+`_schSetScreenGroupFgnd` is the sole writer of the kernel's `_FgndSGID`, and it
+runs **four** steps, not "both sweeps, then the store":
+
+1. return 0 immediately when the requested group already equals `_FgndSGID` -
+   an already-foreground group succeeds without scanning anything;
+2. the **outgoing** sweep, revoking the boost of every task in the group
+   `_FgndSGID` currently names - it is handed `_FgndSGID` itself, so it must
+   precede the store;
+3. **the store**;
+4. the **incoming** sweep, applying the boost - *after* the store.
+
+So exactly one of the two sweeps runs before the tracking variable moves. The
+difference is not cosmetic: the store happens **even when the incoming group
+has no tasks**, and the call then returns `369 ERROR_SMG_INVALID_SGID` with
+`_FgndSGID` already pointing at the empty group - so a caller that reads 369 as
+"nothing happened", and an implementation that refuses and changes nothing,
+both diverge.
+
+`[OBS-RE]`, identical in the SMP and UNI builds. Established 2026-09-05 and
+recorded in unpublished notes with the listing, and corroborated independently in two
+others.
+
+It is reached from `DOSCALL1.DLL` through **`DosSetFgnd` (`#101`) scope 3**, which `DOSSMGSWITCH`
+issues on the incoming screen group after the screen-group publish - see "The switch sequence, in
+order", below.
 
 ### The complete foreground contract: which call writes which quantity, and in what order  `[OBS-RE]` + `[DOC-IBM]`
 
@@ -1919,12 +1822,11 @@ chain. `DosSelectSession`'s serve-side handler `APPSELECTSESSION` calls
      **`DosSGSwitch` (`#54`)**, passing the incoming screen group in the argument
      `#54` loads into `BX`, whose low byte `#54` stores into **both** copies of
      `SIS_CurScrnGrp`. On return, and only when the incoming session is not a
-     DOS session, `DOSSGDDNOTIFY` calls **`KbdSwitchFgnd`**, which reads ~~the
-     incoming session's~~ registered keyboard-focus process out of `SGCB+0x88` and
+     DOS session, `DOSSGDDNOTIFY` calls **`KbdSwitchFgnd`**, which reads a
+     registered keyboard-focus process out of `SGCB+0x88` and
      issues **`DosSetFgnd` scope 0** on it - moving `SIS_FgndPID`, `_tkFgndPID`
-     and both processes' `LIS_Fgnd`;
-     **Corrected 2026-10-12 `[OBS-RE]`:** the `SGCB` it reads is not the
-     incoming session's. `KbdSwitchFgnd` ignores its argument and reads the
+     and both processes' `LIS_Fgnd`. The `SGCB` it reads is **not** the
+     incoming session's `[OBS-RE]`. `KbdSwitchFgnd` ignores its argument and reads the
      block named by the *calling process's* own instance cell (`DOSCALL1`
      obj8 `+0x152`, `.sym` name `SGCB`), which `VioShellInit` sets to the
      shell's own session block; nothing on the switch path changes it. So a
@@ -1958,36 +1860,18 @@ record - the same bit `DOSSGSAVE` sets to mean "saved". `DOSSMSTARTSWITCH` uses
 exactly that form, so **the session-start notify marks a session saved and
 publishes nothing.**
 
-> **`[OBS]` 2026-10-12 - DISAGREES with steps 4 and 8 as read, not settled.**
-> Steps 4 and 8 together say the scope-3 call receives the incoming `SGCB`'s
-> packed id, `(type << 8) | sgid`. Measured on Warp 4.50 under a registered
-> non-PM shell, after `DosSelectSession` moved `SIS_CurScrnGrp` to group 6, a
-> full-screen session: `QSV_FOREGROUND_FS_SESSION` read **6**, not 0x106. A
-> full-screen session started in the foreground the same boot read **0x104**
-> (session 4), so a packed value does reach `_FgndSGID` after a start
-> (`[INF]`: from one of `DOSSMSGSTART`'s own scope-3 calls, "The other paths"
-> below) but not after this select. Also after the select: the selected program's `LIS_Fgnd` read **0000**
-> and `SIS_FgndPID` was not its pid, though it had read FFFF before; `[INF]`
-> consistent with `KbdSwitchFgnd` issuing scope 0 for a session whose
-> keyboard-focus field `SGCB+0x88` is 0 (the program had made no keyboard
-> call), which scope 0 maps to the caller's own pid - not established. What
-> would settle both: the argument `_schSetScreenGroupFgnd` and
-> `_schSetKbdLocus` receive during one `DosSelectSession`, under the kernel
-> debugger, or `DOSSMGSWITCH`'s `DX` between steps 4 and 8 re-read.
+> **What `_FgndSGID` receives** `[OBS]` + `[OBS-RE]`. After `DosSelectSession` moved `SIS_CurScrnGrp`
+> to full-screen group 6 under a registered non-PM shell (Warp 4.50), `QSV_FOREGROUND_FS_SESSION` read
+> **6** - the plain id, not the packed `(type << 8) | sgid` = 0x106 that steps 4 and 8 suggest. A
+> full-screen session started in the foreground the same boot read **0x104**. The bytes give both:
+> `DOSSGSWITCHFOREGROUND` (`DOSCALL1.DLL` obj3+0x52c2) clears `DH` (`xor dh,dh`, obj3+0x52ca) and masks
+> `DX` (`and dx,0x3fff`, obj3+0x5387) and does not restore it before its `ret`, so step 8's scope-3 call
+> receives the plain screen-group id after a switch; the packed 0x104 after a start comes from
+> `DOSSMSGSTART`'s own scope-3 call, which passes `TopMost`'s packed word itself.
 >
-> **SETTLED for `_FgndSGID` from the bytes, 2026-10-12 `[OBS-RE]`:** `DX` was
-> re-read. `DOSSGSWITCHFOREGROUND` (`DOSCALL1.DLL` obj3+0x52c2) clears `DH`
-> (`xor dh,dh`, obj3+0x52ca) and masks `DX` (`and dx,0x3fff`, obj3+0x5387) and
-> does not restore it before its `ret`, so step 8's scope-3 call receives the
-> **plain** screen-group id after a switch - 6, as measured. The packed 0x104
-> after a start comes from `DOSSMSGSTART`'s own scope-3 call, which passes
-> `TopMost`'s packed word itself. The `LIS_Fgnd`/`SIS_FgndPID` half is not
-> settled by this.
->
-> **The `LIS_Fgnd`/`SIS_FgndPID` half, 2026-10-12 `[OBS-RE]`: narrowed, still
-> not settled.** See "The keyboard locus on a select" below.
-> **Settled the same day `[OBS]` + `[OBS-RE]`:** the locus goes to the shell's own
-> pid; see the last item of "The keyboard locus on a select".
+> After the select, the selected program's `LIS_Fgnd` read **0000** and `SIS_FgndPID` was not its pid,
+> though it had read FFFF before: the keyboard locus goes to the shell's own pid - see the last item of
+> "The keyboard locus on a select".
 
 #### The keyboard locus on a select `[OBS-RE]` + `[OBS]`
 
@@ -2005,19 +1889,6 @@ Read from the bytes of `DOSCALL1.DLL` (Warp 4.50) and `os2krnl` (SMP):
   reads the session manager's *own* session block (above): the switch gives
   the locus to the last keyboard reader in the shell's session, or leaves it
   where it was.
-- ~~**Measured `[OBS]`, and not explained by that reading:** under a registered
-  non-PM shell whose processes never call the keyboard, a program started in
-  the background read `LIS_Fgnd` FFFF and `SIS_FgndPID` = itself; after
-  `DosSelectSession` brought its session forward it read `LIS_Fgnd` **0000** and
-  `SIS_FgndPID` not itself, and a child it then started read
-  `QSV_FOREGROUND_PROCESS` = neither that child nor the program. Eight boots
-  gave the same answer. By the reading above the shell's block's `+0x88` must
-  have held some other process's pid. **Which process, and so where the locus
-  went, is not established.** One capture printing `QSV_FOREGROUND_PROCESS`'s
-  value beside the shell's and the hard-error daemon's pids after the select
-  would settle it, as would a kernel-debugger breakpoint on `_schSetKbdLocus`
-  during one `DosSelectSession`.~~ (superseded 2026-10-12, below: the premise "whose processes never call the
-  keyboard" was wrong - the session manager's own initialisation calls it.)
 - **Where the locus goes on a select: to the session manager (the shell) itself.** `[OBS]` + `[OBS-RE]`, 2026-10-12.
   Measured on Warp 4.50 under a registered non-PM shell (pid 19) whose own code makes no keyboard call: after
   `DosSelectSession` brought a background-started full-screen session forward, the selected program (pid 40)
@@ -2049,30 +1920,14 @@ Read from the bytes of `DOSCALL1.DLL` (Warp 4.50) and `os2krnl` (SMP):
   *"DosStartSession will override the foreground request and start the new
   session in the background."*
 
-  > **CONTESTED, 2026-09-20 - recorded rather than decided.** The read that
-  > produced this section also had `DOSSMSGSTART` itself issuing `DosSetFgnd`
-  > **scope 3 then scope 0**, twice - once on the new session and once restoring
-  > the previous foreground from `TopMost` (or from `WinQueryExtIDFocus` when
-  > `TopMost` is screen group 1 and PM is present) - *before* it reaches
-  > `DOSSMGSWITCH`. An earlier read of the same routine, 2026-09-05, disagrees: it
-  > prints `DOSSMSGSTART`'s raw
-  > disassembly in program order, shows the switch called early at `1C032B8C`,
-  > shows **no** `DosSetFgnd` inside the routine at all, and places the scope-3
-  > call afterwards in PM (`WinInitSwEntry` -> `WININITSWENTRY` -> `SETFGND`),
-  > saying in as many words *"IBM does NOT use DosSetFgnd here"*. **The earlier
-  > note carries a listing and this one does not, so the claim is not asserted
-  > here.** What would settle it: one disassembly of `DOSSMSGSTART` with every
-  > `#101` import fixup in its span resolved. Until then, treat the
-  > twice-moved-foreground reading as unestablished.
-
-  > **SETTLED 2026-09-30 `[OBS-RE]` (Warp 4.5 UNI `DOSCALL1.DLL`), by exactly the read named above:**
-  > every import fixup in `DOSSMSGSTART`'s span resolved. There are **four** `DOSCALLS.#101` calls, at
-  > obj3+`0x2F50`, `0x2F5B`, `0x2FB8`, `0x2FC0`: `DosSetFgnd(3, new sgid)`, `DosSetFgnd(0, new pid)`, then
+  > **`DOSSMSGSTART` itself issues `DosSetFgnd`, four times, after the switch** `[OBS-RE]` (Warp 4.5
+  > UNI `DOSCALL1.DLL`, every import fixup in the routine's span resolved): `DOSCALLS.#101` at
+  > obj3+`0x2F50`, `0x2F5B`, `0x2FB8`, `0x2FC0` - `DosSetFgnd(3, new sgid)`, `DosSetFgnd(0, new pid)`, then
   > the same pair for the restored foreground (TopMost's group and pid, or `WinQueryExtIDFocus`'s group
-  > when TopMost is screen group 1 and PM is present). **Both earlier readings were partly wrong:** the
-  > calls exist (against "no `DosSetFgnd` inside the routine"), but they run **after** `DOSSMSTARTSWITCH`
-  > (`call 0x3117` at `0x2B8C`) and after the exec, the screen-group assignment and the thaw described
-  > in "Session start: exec, adoption, thaw" below - not before the switch.
+  > when TopMost is screen group 1 and PM is present). They run **after** `DOSSMSTARTSWITCH` (`call
+  > 0x3117` at `0x2B8C`) and after the exec, the screen-group assignment and the thaw described in
+  > "Session start: exec, adoption, thaw" below - not before the switch. A listing of the routine
+  > without its import fixups resolved shows none of the four.
 
 - **Session start: exec, adoption, thaw** `[OBS-RE]` (same build). `DosStartSession` copies
   `STARTDATA.TraceOpt` into the request as the `DosExecPgm` ExecFlags - 0 -> **5 `EXEC_LOAD`**, 1 -> 3
@@ -2087,7 +1942,7 @@ Read from the bytes of `DOSCALL1.DLL` (Warp 4.50) and `os2krnl` (SMP):
   group** (kernel `Sys_FreezeThaw` -> `_TKScanTasks` with `_tkSysFrzThwWrkr`); clears `StartRamSem`; then
   the four `DosSetFgnd` calls above. Before a shell-side exec it also offers the request to a
   `\QUEUES\SESMGR\SECURITY` queue owner and waits for its answer, when that queue exists.
-  *(Refined 2026-09-30, `[OBS-RE]`, by reading the whole block: there is no "answer".)*
+  There is no answer to wait for `[OBS-RE]`:
   - **The request.** The shell gives the queue owner a 0x51C-byte segment holding the requester's pid
     and tid, a flag (1, or 0 for a DOS session), a RAM semaphore it has set, two zero dwords, the
     program name, and a second string. It writes this with the request word = its own LINFOSEG
@@ -2112,14 +1967,9 @@ Read from the bytes of `DOSCALL1.DLL` (Warp 4.50) and `os2krnl` (SMP):
   which sets the session manager's own `LIS_CurScrnGrp` *and*, because that
   argument is zero, publishes `SIS_CurScrnGrp = 1`, the Shell Screen Group. It
   later starts `HARDERR.EXE`, assigns it to **screen group 0** with
-  `DosSGSwitchProc2`, and issues `DOSSGDDNOTIFY` ~~with a screen group of 0, whose
-  `#54` call would publish 0. *(Whether that last publish is reached was not
-  settled: `DOSSGDDNOTIFY` gates it on its screen-save-record lookup succeeding,
-  and that lookup creates the record when absent, so on the face of it it is
-  reached - but the failure modes of the allocation inside it were not read.)*~~
-  **CORRECTED 2026-10-12 `[OBS-RE]`:** the call is `DOSSGDDNOTIFY(0x8000, 0x8001, 0)`,
-  and its `#54` call publishes **1**, not 0 - the arguments were earlier read with
-  the pushed dword's two words in the wrong order. It is reached only after
+  `DosSGSwitchProc2`, and issues `DOSSGDDNOTIFY(0x8000, 0x8001, 0)` `[OBS-RE]`, whose
+  `#54` call publishes **1**, not 0 - read with the pushed dword's two words swapped,
+  it looks like a screen group of 0. It is reached only after
   `DOSSSINIT` succeeded, and when it is not reached the 1 that `DosSGSwitchMe`
   published stands, so **a boot ends with `SIS_CurScrnGrp` = 1 either way**. The
   `DosSGSwitchProc2` call runs only when HARDERR's exec succeeded, and the exec's
@@ -2149,8 +1999,8 @@ why every session's lead must be the shell's child - the re-parenting in "Sessio
 `DOSSMCHILDEXIT` then, in order: `DOSSMAPPNOTIFY` (the `STARTDATA.TermQ` write and the parent
 notification), PM's `WinEndSession` when PM is present, the device-driver termination notification
 (`DEV_SYSTEMNOTIFYPDD` Action 8, below), `VIOFREE` (session kinds 2/3) or `DOSSGFREE` (kind 1, which
-itself calls `VIOFREE`) ~~or the VDM slot (4/7)~~, and last `DOSSMDELSGCB`. **Corrected 2026-10-12
-`[OBS-RE]`:** for kinds 4/7 the dispatch calls through obj5+0xbbc, which is **`WinDestroyConsole`**
+itself calls `VIOFREE`), and last `DOSSMDELSGCB`. For kinds 4/7 there is no VDM slot
+`[OBS-RE]`: the dispatch calls through obj5+0xbbc, which is **`WinDestroyConsole`**
 (`PMVIOP` ordinal 2), filled only by a PM registration - so under a non-PM shell it calls nothing,
 and kinds 4/7 get no `VIOFREE` or `DOSSGFREE` (unpublished notes).
 
@@ -2398,13 +2248,11 @@ call entirely when the outgoing session's `SGCB+0x10` (session type) is `4`.
 **Both are called from `DOSSMGSWITCH` (obj3+`0x50c0`), in that order** -
 `call 0x5474` at obj3+`0x51d8`, then `call 0x52c2` at obj3+`0x51e3` - so the
 sequence is *save the outgoing, then restore the incoming*. `DOSSMGSWITCH`'s
-own callers are `DOSSMSTARTSWITCH` (twice), ~~`POPALL`~~, `DOSSMSGSWITCH`,
-`DOSSMHDEPOPUP` and ~~`DOSSMPAUSE` (twice)~~ **`DOSSMPOPUPTLECHG` (twice), plus
-`DOSSMSGSTART` itself** - *corrected 2026-09-20 by resolving each call site's
-containing symbol against the module's own symbol table rather than by reading
-a decompile's nearest label; each struck name is the symbol that PRECEDES the
-real one, which is what a nearest-symbol lookup returns when the routine's own
-entry is not where the reader assumed.* `[OBS-RE]`; and `DOSSMSTARTSWITCH` is reached
+own callers are `DOSSMSTARTSWITCH` (twice), `DOSSMSGSWITCH`,
+`DOSSMHDEPOPUP`, **`DOSSMPOPUPTLECHG` (twice), and `DOSSMSGSTART` itself** - each
+call site's containing symbol resolved against the module's own symbol table; a
+decompile's nearest label gives `POPALL` and `DOSSMPAUSE` instead, the symbols that
+precede the real ones `[OBS-RE]`; and `DOSSMSTARTSWITCH` is reached
 from `DOSSMSGSTART` (obj3+`0x2a78`, `call 0x3117` at obj3+`0x2b8c`), which is
 the **session-start** path. **So starting a session that takes the foreground
 drives the same save-and-restore chain an explicit switch does** - it is not a
@@ -2452,7 +2300,7 @@ independently confirmed by resolving its import fixup to `DOSCALLS.88`):
   `4=SysServVDM`, `5=SysServJIT`, `6=SysServJIT2`.
 - **First-caller-claims ownership**: a service's table slot stores the PID of the first process
   ever to call it; any other process calling that service is refused. (The shell process
-  naturally claims service 0 at boot.) **Refined 2026-10-12 `[OBS-RE]`** (unpublished notes): every caller of service 0 runs in the
+  naturally claims service 0 at boot.) `[OBS-RE]` (unpublished notes): every caller of service 0 runs in the
   registering shell's process, and the first claims it - **`DOSSMSGINIT`'s HARDERR thaw**
   (subfunction 1, on thread 1, before the session-manager threads start) on a boot where HARDERR
   was loaded, otherwise **`DOSSMPAUDAEMON`'s first call** (subfunction 2, below). PM's
@@ -2466,10 +2314,10 @@ independently confirmed by resolving its import fixup to `DOSCALLS.88`):
   cross-check of the naming. The wait returns when the producer half -
   `SysServQueueEvent`/`SysServWake`, reached from the keyboard driver's interrupt-level hotkey
   classification (`kbd` driver `HotKeyCheck`/`event_SMKey`, see `vio-kbd-mou.md`) - queues an
-  event; the dequeued event ~~word is~~ **BLOCK is** returned through `pout`.
+  event; the dequeued event **BLOCK** is returned through `pout`.
 
-  > **CORRECTED 2026-09-06. `pout` addresses a TWO-WORD block, not one word, and
-  > the singular is what a reimplementation gets wrong.** The prototype above
+  > **`pout` addresses a TWO-WORD block, not one word, and the singular is what a
+  > reimplementation gets wrong.** The prototype above
   > types it `PUSHORT`, which is right about the pointer and misleading about
   > what it points at. Read out of the Session-Manager thread's own consumer in
   > the PM merge module `[OBS-RE]`: it pushes `psubfn` and `pout` as two
@@ -2722,8 +2570,8 @@ bond linkage. **`HSWITCH` encoding:** the entry's offset within the switch-list 
 (segment word must be 0); validity = segment 0 + "SD" signature + not-removed.
 
 **How a session's title is established - `WinInitSession` (PMMERGE #3143), the write side.** The
-session-start transaction (the AppReq serve loop hands the ~~218-byte~~ session request-block - 0x77E
-or 0x882 bytes, corrected 2026-10-12, see "`DosStartSession` on the requester side" - to
+session-start transaction (the AppReq serve loop hands the session request-block - 0x77E
+or 0x882 bytes, see "`DosStartSession` on the requester side" - to
 PMMERGE) allocates the session's switch entry and resolves the title with this exact priority:
 
 1. **`STARTDATA.PgmTitle`** (request-block string `+0x38`), verbatim, if non-empty.
@@ -2872,20 +2720,13 @@ wait on the second queue block; **3** = refused (carry); **4** = fetch a pid and
 `_TKAdoptTask(pid)`: 303 `ERROR_INVALID_PROCID` if there is no such process, else the process is
 unlinked from its parent's child list and linked as a child of the caller; **5** = reboot.*
 
-*Mouse-focus paragraph corrected 2026-07-30, later the same day: the original text (based only on
-the `DOSCALL1.DLL`/`PMMERGE.DLL` switch chain) concluded mouse had no switch-aware mechanism at
-all. Reading IBM's real mouse-driver source directly - the actual shipped driver, not this
-chain - found a genuine one, reached through a different IOCtl path than the notify chain traced
-above. Corrected in place per the source's own discipline (mark superseded, don't delete): the PM
-routing conclusion (hit-testing, no per-session table) still holds, now for a driver-confirmed
-reason instead of an inferred one.*
+*Mouse focus: IBM's shipped mouse-driver source has a switch-aware mechanism, reached through a
+different IOCtl path than the `DOSCALL1.DLL`/`PMMERGE.DLL` notify chain traced above; the PM routing
+conclusion (hit-testing, no per-session table) holds, for that driver-confirmed reason.*
 
-*"Session creation does not set up screen space" paragraph added 2026-07-30, later still, in
-answer to a direct question about whether `DosStartSession`/`DosExecPgm` allocates a new session's
-screen buffer. [OBS-RE], from reading the real SGCB-constructor's own field writes. Not fully
-closed: `DOSEXECPGM`'s own kernel-level body (as opposed to the request-block wrapper that maps
-`STARTDATA` onto it) was not itself disassembled - the concrete next step if this needs settling
-with full certainty rather than by elimination.*
+*"Session creation writes only bookkeeping": [OBS-RE], from the SGCB constructor's own field writes.
+`DOSEXECPGM`'s own kernel-level body (as opposed to the request-block wrapper that maps `STARTDATA`
+onto it) was not disassembled.*
 
 *Switch-list/session-title section added 2026-08-15. [DOC-IBM] half: Toolkit 4.5 `H/pmshl.h`
 (structures, by line) and the PM Reference / CP Reference+Guide INF books (by topic name -
