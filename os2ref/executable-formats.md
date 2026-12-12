@@ -217,16 +217,9 @@ cut short is not seen until a missing page is touched, and then as the program's
 
 [DOC-IBM - `exe386.h` module-flag defines; LX spec "MODULE FLAGS"]
 
-> **CORRECTED - an earlier revision of this section was wrong.** It claimed
-> *"`E32NOINTFIX` decides whether a module can be relocated ... the module can only be
-> loaded *there*"*, and called a preferred address a **hard requirement** for such a
-> module. That is not what the flag means and not what OS/2 does. The wrong claim is
-> kept here because it is a natural misreading - the symbol name reads as "no internal
-> fixups", which suggests the records are gone - and because the correction below is
-> the useful part.
-
-**`E32NOINTFIX` marks a preferred address, not an immovable one.** `[DOC-IBM]` The LX
-specification is explicit that the fixup records survive:
+**`E32NOINTFIX` marks a preferred address, not an immovable one.** The symbol name reads as "no
+internal fixups", which suggests the records are gone and the module can load only at its preferred
+address; they are not gone. `[DOC-IBM]` The LX specification is explicit that the fixup records survive:
 
 > `00000010h` = Internal fixups for the module have been applied. The setting of this
 > bit in a Linear Executable Module indicates that each object of the module has a
@@ -250,16 +243,6 @@ the internal relocation fixups for the module have been removed"* is it *"the ad
 the object will be allocated at by the loader"*. For any other module the field is
 **informational** - a record of how the linker last laid the module out.
 
-> **Provenance corrected 2026-08-31 (Rule 1.7), third pass.** 2 claims here
-> were tagged `[OBS-RE]` and are now `[OBS]`. **No claim changed.** The
-> discriminator is the METHOD, not the subject: `[OBS-RE]` names RE of a binary
-> or the kernel debugger; `[OBS]` names a program run on real OS/2 whose result
-> was recorded. Both rest on ring-3 probes run on the machine, one of which
-> retains its capture. A ring-3 probe that *reads memory* is still a capture -
-> you re-verify it by running the probe again, not by reading bytes - and that
-> edge is what made these look like `[OBS-RE]`. Found on review: the earlier sweeps' keyword list did not match "observed on" or
-> "on a live", so these sat outside a bound that claimed to cover them.
-
 **What OS/2 actually does with the two cases** `[OBS]` - observed on OS/2 Warp 4.50
 by comparing every loaded module's live object addresses (via `DosQuerySysState`
 `QS_MTE`, and `DosQueryProcAddr` anchored on known exports) against the object table in
@@ -279,8 +262,7 @@ the corresponding file on disk:
   while another of its objects landed somewhere unrelated; there is no single
   per-module delta.
 
-The practical consequence for a loader is the opposite of the retracted claim above:
-because relocatable modules never compete for a preferred base, a fixed-address module
+The practical consequence for a loader: because relocatable modules never compete for a preferred base, a fixed-address module
 reliably gets its own without any reservation machinery - and when it cannot, it
 relocates like anything else.
 
