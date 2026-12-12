@@ -25,7 +25,7 @@ of `os2ldr`, `os2krnl` (WSeB CP2, SMP debug), `DOSCALL1.DLL`, `PMMERGE.DLL`, `TS
 | Regime | Hardware mode | Who writes the screen | Ends when |
 |---|---|---|---|
 | **A. Firmware / loader** | BIOS text mode 3 (or the boot-logo graphics mode) | OS2LDR and the kernel's own init code, via BIOS INT 10h and direct port I/O | kernel init completes |
-| **B. Kernel boot text** | text (logo restored to text on completion/failure) | kernel init code (~~driver-load messages,~~ Alt-F1 recovery screens) ~~- still BIOS-level output, *not* VIO~~ [2026-10-01: boot messages raised before `DOSCALL1.DLL` is loaded into SYSINIT are *queued*, not printed; the halt path alone writes through the kernel's own direct-to-screen writer. The first flush of the queue is printed through VIO, in SYSINIT, and is the first BVS use; `DEVICE=` driver messages come after it and so belong to regime C. section 4.2a; `config-and-environment.md`, "How a boot-time message is rendered". `[OBS-RE]` + `[OBS]`] | first BVS use [2026-10-01: in SYSINIT, at the kernel's first queued-message flush, before any `DEVICE=` driver - section 4.2a `[OBS]`] |
+| **B. Kernel boot text** | text (logo restored to text on completion/failure) | kernel init code (Alt-F1 recovery screens; the halt path, through the kernel's own direct-to-screen writer). Boot messages raised before `DOSCALL1.DLL` is loaded into SYSINIT are *queued*, not printed by BIOS; the first flush is printed through VIO and is the first BVS use; `DEVICE=` driver messages come after it and so belong to regime C. section 4.2a; `config-and-environment.md`, "How a boot-time message is rendered". `[OBS-RE]` + `[OBS]` | first BVS use: in SYSINIT, at the kernel's first queued-message flush, before any `DEVICE=` driver - section 4.2a `[OBS]` |
 | **C. BVS text (VIO)** | text | the Base Video Subsystem (resident in `DOSCALL1.DLL`) through a chain of loaded Base Video Handlers (BVHs); per-session logical buffers, physical buffer owned by the foreground session's handler | a PM session's display driver sets a graphics mode - **which never happens if the shell is a VIO program** |
 | **D. PM graphics** | graphics (driver-set) | the GRE->display-driver chain, every PM process writing its own mapped VRAM aperture | a full-screen session comes foreground (temporarily back to C via a real hardware mode switch), or shutdown |
 
@@ -98,9 +98,8 @@ selected base list (`ES:DI`) and the VDD list (`ES:SI`, kept for DOS-session sta
 and INITs each base driver in list order, ahead of `OrderBASEDEVs` and every `BASEDEV=` line; an
 INIT failure here stops the boot. `RESOURCE.SYS`'s second appearance, beside the kernel's
 extension-priority table `.SNP.SYS.BID.VSD.TSD.ADD.I13.FLT.DMD`, recorded in unpublished notes, was not traced; the base list
-the kernel walks comes from the loader helper either way. (Corrected 2026-10-21: earlier revisions left this open between two candidate
-models - the loader reading the files versus the kernel's BASEDEV machinery; the kernel reads
-them, through its own loader, from the list the loader helper returns.) Full detail:
+the kernel walks comes from the loader helper either way. The loader helper does not read the
+files; the kernel does, through its own loader. Full detail:
 `driver-lifecycle.md` section 1.2.
 
 | File | Device(s) | Role |
@@ -113,10 +112,8 @@ them, through its own loader, from the list the loader helper returns.) Full det
 `KBD$`, `CLOCK$` and the BASEDEV extension-priority string `.SNP.SYS.BID.VSD.TSD.ADD.I13.FLT.DMD`
 appear as literal strings in the kernel's own data (device-name level). Of the four base-driver
 *filenames*, **only `RESOURCE.SYS` appears in `os2krnl`** (kernel object 8, beside the priority
-table - the model-B evidence above); `CLOCK0x.SYS`/`SCREEN0x.SYS`/`KBDBASE.SYS` appear in the
-loader image only. [OBS-RE: string scan of all decompressed kernel objects vs. the loader image.
-An earlier revision generalized this to "no base-driver filename appears anywhere in `os2krnl`",
-which its own table contradicted - corrected 2026-08-16.]
+table); `CLOCK0x.SYS`/`SCREEN0x.SYS`/`KBDBASE.SYS` appear in the
+loader image only. [OBS-RE: string scan of all decompressed kernel objects vs. the loader image.]
 
 CONFIG.SYS *can* name related drivers on top of this baseline - e.g. `BASEDEV=IBMKBD.SYS` (the
 keyboard adapter driver layered under `KBDBASE.SYS`) and `BASEDEV=PRINT01.SYS` are ordinary
@@ -126,9 +123,9 @@ CONFIG.SYS lines on a stock Warp 4.5 install - but `SCREEN0x`, `CLOCK0x`, `KBDBA
 ### 1.3 Early system DLLs
 
 The base system DLL set - `DOSCALL1`, `MSG`, `NLS`, **`BVSCALLS`**, `BKSCALLS`, ... - is loaded
-~~during kernel initialization~~, before CONFIG.SYS's driver categories complete and long before any
+before CONFIG.SYS's driver categories complete and long before any
 shell exists (the debug kernel prints each name in parentheses as it loads).
-[2026-10-01: for `DOSCALL1` the loader is the SYSINIT process (pid 1), at ring 3: the kernel's
+[For `DOSCALL1` the loader is the SYSINIT process (pid 1), at ring 3: the kernel's
 `syiGetLoadableEntries` issues an ordinary `DosLoadModule`/`DosGetProcAddr` for it before any
 `DEVICE=` driver, and the loader runs the library's per-process
 initialisation in SYSINIT. section 4.2a; `boot-sequence.md` Stage 5a. `[OBS-RE]`. When and by which
@@ -141,14 +138,13 @@ itself is a pure forwarder: the Base Video Subsystem's real code is inside `DOSC
 
 ## 2. Regime B - kernel boot video: the logo decision and Alt-F1
 
-All of this stage's output is **BIOS-level** (INT 10h, direct port I/O), not VIO - the VIO/BVS
-machinery of section 4 does not exist yet. [OBS-RE, full traces of the named functions in the WSeB SMP
-debug kernel.]
-[2026-10-01: the claim covers the routines traced here (`dologo`, Alt-F1). Ordinary boot
-*messages* of this stage are not written at all: they are queued until SYSINIT has resolved
+The routines traced here (`dologo`, Alt-F1) write **BIOS-level** output (INT 10h, direct port
+I/O), not VIO - the VIO/BVS machinery of section 4 does not exist yet. [OBS-RE, full traces of the
+named functions in the WSeB SMP debug kernel.] Ordinary boot *messages* of this stage are not
+written at all: they are queued until SYSINIT has resolved
 `DOSCALL1`, then printed through VIO (section 4.2a). The halt path writes through the kernel's own
 direct-to-screen writer, `h_WrtToScrn`, whose mechanism was not read. `config-and-environment.md`,
-"How a boot-time message is rendered". `[OBS-RE]`]
+"How a boot-time message is rendered". `[OBS-RE]`
 
 ### 2.1 `dologo` - one global decides logo vs. text
 
@@ -206,15 +202,14 @@ observable rule is "restore on first text-output demand"). On a PM boot with the
 the screen goes **directly from the logo's graphics mode to PM's driver-set mode** (section 7) with no
 intermediate text, provided nothing needed to print first.
 
-**Open**: firsthand recollection also holds that the *no-logo* boot text screen does not look
+**Why the no-logo boot text can look non-standard**: firsthand recollection holds that the *no-logo* boot text screen does not look
 like a standard firmware text mode. The traced mechanism nominally preserves/restores the
-firmware's own BDA state, but two inputs remain unresolved that could each explain a
-non-default appearance: the "requested video mode" OS2LDR passes in `EBX` (source untraced),
+firmware's own BDA state, but two inputs could each explain a non-default appearance: the "requested video mode" OS2LDR passes in `EBX` (source untraced),
 and any kernel/CONFIG.SYS-time font load (`DEVINFO=SCR` / `VIOTBL.DCP`) replacing the glyph set
-under the same mode number. ~~Not settled either way.~~
+under the same mode number. The second is measured:
 
-**SETTLED 2026-08-25 for the font half (Rule 1.7): a `DEVINFO=SCR` load DOES replace the glyph
-set at the same mode number, and the change is large.** Measured `[OBS]` by decoding a shipped
+**A `DEVINFO=SCR` load DOES replace the glyph set at the same mode number, and the change is
+large.** Measured `[OBS]` by decoding a shipped
 `VIOTBL.DCP` and diffing its CP437 tables against the VGA BIOS ROM font: **42 of 256** glyphs
 differ at 8x16, and **123 of 256** at 8x8. That is more than sufficient to explain a boot text
 screen that does not look like a standard firmware text mode. The other input this paragraph
@@ -344,32 +339,28 @@ consumer in `.../svdh/bvhfont.c`.
 
 **The asymmetry with the keyboard half is the design, and it is what a reimplementation must not
 flatten.** That whole path issues **no `DosDevIOCtl` at all** - the handler is already the code
-that owns the adapter, so it loads the glyphs into its own buffers and programs the character
-generator itself. The keyboard half, by contrast, is read by `DOSCALL1` and must hand its table
+that owns the adapter, so it loads the glyphs into its own buffers and, on a later call-table
+dispatch (below), programs the character generator itself. The keyboard half, by contrast, is read by `DOSCALL1` and must hand its table
 across to a *driver* (`KBD$` category 4 function `0x5C`). Same statement, same structure, two
 unrelated modules on two unrelated schedules - so a working code-page font implies nothing about
 the keyboard table. Identification of `GETCODEPAGE` is `[INF]` (read out of the shipped handler,
 corroborated by the IBM source above); the shared-segment name and the call sequence are
 `[DOC-IBM]`. Both halves together: `config-and-environment.md`, "The CDIB".
 
-> **CORRECTED 2026-09-11 - READING THE FILE AND PROGRAMMING THE GENERATOR ARE TWO
-> SEPARATE ENTRY POINTS, AND LOADING THE HANDLER REACHES ONLY THE FIRST.** The
-> paragraph above says `GETCODEPAGE` *"loads the glyphs into its own buffers and
-> programs the character generator itself"*. The first half is right; the second
-> conflates two steps, and the distinction decides whether a hosted handler shows
-> the code-page glyphs or the ROM ones. Read out of the shipped `BVHVGA.DLL`
+> **READING THE FILE AND PROGRAMMING THE GENERATOR ARE TWO SEPARATE ENTRY POINTS,
+> AND LOADING THE HANDLER REACHES ONLY THE FIRST.** The distinction decides whether
+> a hosted handler shows the code-page glyphs or the ROM ones. Read out of the shipped `BVHVGA.DLL`
 > (2001-09-10), every offset in object 2, `[OBS-RE]`:
 >
 > 1. **`GETCODEPAGE` (`+0x58EC`) has exactly ONE caller** - a near call at
 >    `+0x011A`, inside **`DEVENABLE`** (`+0x0000`...`+0x0172`, `INITENV` follows),
 >    which is the module's **only init export**: the entry table's twenty entries
->    are `DEVENABLE` (ord 13) ~~plus nineteen `ACCESS*`/`SET*` hardware accessors and
->    `_VideoHardware`~~. There is no `BVH_INIT` export and no `GETCODEPAGE` export.
->    [2026-10-01: twenty entries, but only **fifteen are named**: `DEVENABLE` (13), the
->    `ACCESS*` accessors, `SETMAPMASK`, `SET132`, `CHARFONTEND`, `_SetMach32TO60Hz` and
->    `_VideoHardware`; the other five are unnamed. `[OBS-RE]`, the shipped `BVHVGA.DLL`'s entry
->    table and resident-name table, read 2026-10-01. IBM's `vdhvga.def` lists the same family
->    of exports, `[DOC-IBM]` DDK `video/src/video/vdh/vdhvga.def`.]
+>    are not all named: **fifteen are**, `DEVENABLE` (ord 13), the `ACCESS*` accessors,
+>    `SETMAPMASK`, `SET132`, `CHARFONTEND`, `_SetMach32TO60Hz` and `_VideoHardware`; the
+>    other five are unnamed (the shipped `BVHVGA.DLL`'s entry table and resident-name
+>    table). IBM's `vdhvga.def` lists the same family of exports, `[DOC-IBM]` DDK
+>    `video/src/video/vdh/vdhvga.def`. There is no `BVH_INIT` export and no `GETCODEPAGE`
+>    export.
 >    `DEVENABLE` gates the call on a one-shot byte at DGROUP `+0xBC9` that it
 >    clears, after `DosGetHugeShift` (#41), `GETSVGACONFIG` and `EXAMINECONFIG`,
 >    and then calls it unconditionally on leaving the CVT-fill loop.
@@ -395,8 +386,8 @@ corroborated by the IBM source above); the shared-segment name and the call sequ
 > two apart.
 >
 > **Which is observable, and the signature is worth keeping because the obvious
-> ones do not work.** `[OBS]`, one boot pair on a 720x400 9x16 text mode, measured
-> 2026-09-11 against a shipped `VIOTBL.DCP` (225,355 bytes): after
+> ones do not work.** `[OBS]`, two arms on a 720x400 9x16 text mode - not boots, but
+> CVT 257 dispatched directly from a harness (below) - measured 2026-09-11 against a shipped `VIOTBL.DCP` (225,355 bytes): after
 > `INITENV(Flags=UPDATE_HARDWARE)` plane 2 holds the **CP437 8x16 base with its
 > 9x16 `PARTIAL|CODEPTS` overlay applied over it**, and `crc32` of the 4096-byte
 > 8x16 region is `0xE971EA75`. (`[INF]` for *why* the overlay is the one chosen:
@@ -410,40 +401,17 @@ corroborated by the IBM source above); the shared-segment name and the call sequ
 > 2322 (code page)**, four bytes apart in ~2300. A presence check is a well-formed
 > answer to a question it has no standing on - diff the glyphs, or take the CRC.
 >
-> > **PROVENANCE CORRECTED 2026-09-11 (Rule 1.7; `[OBS]` kept, its SCOPE narrowed).
-> > THE BLOCK ABOVE IS KEPT ENTIRELY, ITS NUMBERS ARE REAL, AND THE PART THAT IS
-> > WRONG IS THE FIVE WORDS *"one boot pair"*.** The two arms were not boots. Each
-> > was produced by **dispatching CVT 257 directly from a harness**, against a
-> > handler brought up by an equally direct `DEVENABLE` on a scratch device slot -
-> > a sequence no system performs, since `DEVENABLE` is reached from `BVSDINIT` by
-> > way of `DOSLOADVIDEOHANDLER`, and CVT 257 is reached by a session dispatching
-> > through the published call table. That harness has since been withdrawn, so
-> > the two figures are not currently reproducible by re-running anything; they
-> > are reproducible by repeating the direct dispatch.
-> >
-> > **What that costs this entry, precisely.** The CRCs remain captures of IBM's
-> > own handler executing IBM's own `INITENV`, so they are sound as the answer to
-> > *"what does this handler write into plane 2 when something dispatches CVT
-> > 257"* - which is the question section 3 above asks and the only question they are
-> > cited for. They are **not** an answer to *"what does a booted system's plane 2
-> > hold"*, and they are **not** evidence that a `DEVINFO=SCR` statement has taken
-> > effect on a screen. `[OBS]`'s one-build-one-configuration caveat therefore has
-> > to be read as covering the **invocation** as well as the machine: the
-> > configuration these were taken in included a caller that does not exist.
-> >
-> > **The paragraph they support is unaffected, and is sharpened rather than
-> > weakened by this.** `DEVENABLE` alone loads the file and changes nothing on
-> > screen; the glyphs move only when something dispatches CVT 257 / 267 / 269.
-> > A measurement obtained by performing that dispatch by hand is exactly how one
-> > would demonstrate the *second* half of that sentence, and it does nothing to
-> > establish that any particular system performs it.
-> >
-> > **The non-discriminators in the three lines above survive untouched, and are
-> > the most reusable thing in this entry** - character 0x01 being byte-identical
-> > in both lineages, and the 2326-vs-2322 non-zero byte counts - because they are
-> > facts about the two font tables, established by comparing the tables. No
-> > invocation of anything was needed to establish them, so no defect in an
-> > invocation can undermine them.
+> **What a harness measurement covers.** Each arm dispatched CVT 257 directly from a harness,
+> against a handler brought up by an equally direct `DEVENABLE` on a scratch device slot - a
+> sequence no system performs, since `DEVENABLE` is reached from `BVSDINIT` by way of
+> `DOSLOADVIDEOHANDLER`, and CVT 257 by a session dispatching through the published call table.
+> The harness has been withdrawn; the figures are reproducible by repeating the direct dispatch.
+> The CRCs are captures of IBM's own handler executing IBM's own `INITENV`, so they answer *"what
+> does this handler write into plane 2 when something dispatches CVT 257"* - the question section
+> 3 asks. They are **not** an answer to *"what does a booted system's plane 2 hold"*, nor
+> evidence that a `DEVINFO=SCR` statement has taken effect on a screen. The non-discriminators -
+> character 0x01, and the 2326-vs-2322 counts - are facts about the two font tables, established
+> by comparing the tables, and depend on no invocation.
 
 ### 2.2 Alt-F1 and the boot-key cluster
 
@@ -456,27 +424,23 @@ countdown that times out as if ESC were pressed, and a PC-speaker beep via port 
 not VIO - is the mechanism behind the text-mode recovery/driver-message screens; it runs
 *instead of*, and independently from, the `dologo` path.
 
-Verbose driver-load output (Alt-F2 and the `ALTF2ON.$$$` flag file) belongs to the same
-boot-message regime - kernel text output during `BASEDEV=`/`DEVICE=` processing. [INF that it
-uses the same BIOS-level path: extrapolated from the Alt-F1 handler, which is the only
-boot-message routine actually traced; the kernel's own `SYIDisplayMessage`/`SYISaveMessage`
-were not read.]
-[2026-10-01: the extrapolation fails for the kernel's ordinary messages. A message raised before
+The kernel's ordinary boot messages do **not** use this BIOS-level path, though extrapolating
+from the Alt-F1 handler suggests they would. A message raised before
 SYSINIT resolves `DOSCALL1` is queued, not printed; from the first flush on, SYSINIT prints through
 `syiDisplayMessageR3` -> `DosPutMessage` -> `DosWrite` -> `VioWrtTTY`, i.e. through VIO and BVS.
 `[OBS]`: WSeB 4.50 Rev 14.089 HStrict SMP debug kernel, 2026-10-01, kernel-debugger breakpoints on
 `VIOWRTTTY`/`DOSPUTMESSAGE`/`BVSMAIN` over two boots (section 4.2a). So a kernel message printed at or
-after the first flush does not use a BIOS-level path. Which routine prints the Alt-F2 per-driver lines, and whether they too
-go through `syiDisplayMessageR3`, was not read.]
+after the first flush does not use a BIOS-level path. Which routine prints the verbose
+driver-load lines (Alt-F2 and the `ALTF2ON.$$$` flag file), and whether they too go through
+`syiDisplayMessageR3`, was not read.
 
 ---
 
 ## 3. The screen driver: `SCREEN01/02.SYS` (`SCREEN$`)
 
-*(2026-10-14: "SCREENDD" is IBM's name for this driver, not a second device name. The one device it
+*("SCREENDD" is IBM's name for this driver, not a second device name. The one device it
 registers is `SCREEN$`: DDK `bsedev.h` defines `SCREENDD_NAME` as `"SCREEN$"`, and `screen01.asm`
-declares a single header. Corrected 2026-10-21: this section used to write `SCREENDD$` as though it
-were a second device.)*
+declares a single header; there is no `SCREENDD$`.)*
 
 One driver, two IOCtl categories ([DOC-IBM] IBM DDK `video/src/video/screendd/` - full breakdown
 with the vendor bank tables, `DevHlp_VMProcessToGlobal` global-access mechanism, and the ABIOS
@@ -484,15 +448,12 @@ passthrough in a dedicated reference; summary here for stack position only):
 
 - **Category 3 (`SCREEN$`)** - selector allocation onto *physical* video memory
   (`DevHlp_PhysToUVirt`), plus function `0x74`: **passthrough to Video ABIOS**
-  (`DevHlp_ABIOSCall`, implemented in `screen02.asm`) ~~- the real low-level mode-set mechanism.~~
-  OS/2 does not implement CRTC/sequencer programming in this driver~~; it delegates to the
-  machine's ABIOS/video BIOS~~.
-  [2026-10-01: function `0x74` is the ABIOS passthrough only in `SCREEN02` (the ABIOS-machine
+  (`DevHlp_ABIOSCall`, implemented in `screen02.asm`) - but only in `SCREEN02` (the ABIOS-machine
   driver); in `SCREEN01` the same number is *"Allocate a Selector:Offset"* (`[DOC-IBM]` both
-  files' function headers). And the register programming is not delegated to firmware: it is in
-  the base video handler, which exports IOPL hardware entry points (`ACCESSHARDWARE`,
+  files' function headers). OS/2 does not implement CRTC/sequencer programming in this driver,
+  and does not delegate it to firmware either: it is in the base video handler, which exports IOPL hardware entry points (`ACCESSHARDWARE`,
   `ACCESSREGISTER`, `SETMAPMASK`, ... - `[DOC-IBM]` `vdh/vdhvga.def`) and loads its own mode and
-  font registers (`SETHWMODE` -> `SETHWFONT`, section 2.1.1). `[DOC-IBM]` + `[OBS-RE]`]
+  font registers (`SETHWMODE` -> `SETHWFONT`, section 2.1.1). `[DOC-IBM]` + `[OBS-RE]`
 - **Category 0x80 (`SCREEN$`)** - the SVGA extension: chipset/VRAM identification, bank
   switching through per-vendor tables, `GetLinearAccess` (linear mapping of a physical range -
   the preferred, no-banking path), `GetGlobalAccess`/`FreeGlobalAccess`
@@ -505,13 +466,13 @@ The driver is **passive**: it has no session-switch notification (no Cat-0x0B `S
 driven top-down by the BVS/session-manager orchestration (section 6) and by VIDEOPMI. [DOC-IBM, direct
 read of `screen01.asm`/`screen02.asm` dispatch.]
 
-[2026-10-01, added: `SCREEN$`'s device header carries only the console-*output* attribute bit
+`SCREEN$`'s device header carries only the console-*output* attribute bit
 (`DEV_COUT`; `[DOC-IBM]` `screen01.asm` header). The kernel's character-device write and read
 paths test that bit per direction, not the device's identity: a `DosWrite` on a handle opened to
 `SCREEN$` is diverted to VIO (`VioWrtTTY`), while a `DosRead` on it reaches the driver's strategy
 routine. `KBD$` is the mirror image (`DEV_CIN` only: reads diverted to the keyboard subsystem,
 writes to its strategy). `[OBS-RE]`, the Warp 4.5 kernel 14.104a's `WriteDev`/`ReadDev`/`FillDeviceSFT`;
-what the two strategy routines return for those commands was not read.]
+what the two strategy routines return for those commands was not read.
 
 ---
 
@@ -542,8 +503,8 @@ limited to 64KB minus the offset from 4KB" ([DOC-IBM] IBM DDK `HTML/REF/PDD/0025
 Remarks; the SCREEN$ ring-3 exposure via `DosDevIOCtl` category 3 functions `0x75`/`0x76` returns
 the pair as `{offset@+0, selector@+2}`, [DOC-IBM] `video/src/video/screendd/screen01.asm`). For a
 4KB-aligned physical address - which every standard VGA aperture base is (`0xA0000`, `0xB0000`,
-`0xB8000`) - this reduces to base-at-phys, offset 0. Measured on real OS/2 to confirm both halves
-([OBS], Warp Server for e-business Convenience Package, syslevel XR04503, via a ring-3
+`0xB8000`) - the offset is 0 (and the base reads as at phys, which is `[INF]`, below). Measured on real
+OS/2 ([OBS], Warp Server for e-business Convenience Package, syslevel XR04503, via a ring-3
 `DosDevIOCtl(SCREEN$, cat 3, fn 0x75/0x76)`): `0xB8000` and `0xA0000` each return **offset 0**,
 while a deliberately unaligned `0xB8010` returns **offset `0x10` = `phys & 0xFFF`**. The selector
 value itself is a runtime-allocated LDT selector (TI=1, RPL=3) and is neither fixed nor meaningful
@@ -552,17 +513,14 @@ full-screen BVH's `WriteCharStr` does - it stores at `PVB_Sel : PVBOff`, where `
 cell offset and the selector's own returned offset is not added back in) therefore relies on the
 aperture base being 4KB-aligned, which the text/graphics buffer bases always are.
 
-> **CORRECTED 2026-08-28 (Rule 1.7) - the BASE half of the paragraph above is `[INF]`, not
-> established.** The paragraph is kept whole, including *"base-at-phys, offset 0"*, because it is
-> the natural reading of the two cited sources and the next reader will arrive at it too. Split it
-> in two:
+> **The BASE half is `[INF]`, not established**, though base-at-phys is the natural reading of
+> the two cited sources. Split in two:
 >
 > - **The OFFSET contract and the LENGTH limit stand unchanged.** `offset = phys & 0xFFF`, and a
 >   result segment starting off a 4KB boundary is limited to 64KB minus that offset: `[DOC-IBM]`
->   from the PhysToUVirt Remarks quoted above, and separately ~~`[OBS-RE]`~~-confirmed by the
->   `0xB8000`/`0xA0000`/`0xB8010` measurement. [2026-10-01: that measurement is `[OBS]` - a ring-3
->   `DosDevIOCtl` run and its returns recorded, as the paragraph above tags it; `[OBS-RE]` is for
->   a reading of a binary or the debugger.]
+>   from the PhysToUVirt Remarks quoted above, and separately confirmed `[OBS]` by the
+>   `0xB8000`/`0xA0000`/`0xB8010` measurement (a ring-3 `DosDevIOCtl` run and its returns
+>   recorded).
 > - **That the descriptor's linear BASE equals `phys & ~0xFFF` is inferred from those two, not
 >   stated by either.** The Remarks constrain the segment's *length* and imply its *offset*; they
 >   say nothing about where the kernel puts the base. And the measurement cannot settle it: the
@@ -584,12 +542,9 @@ aperture base being 4KB-aligned, which the text/graphics buffer bases always are
 > kernel-debugger read of the returned selector's LDT descriptor base on a real machine, against a
 > known physical address. Recorded so the question is not re-derived (Rule 1.6).
 
-**No-banking wording, corrected 2026-08-22 (Rule 1.7):** an earlier revision of this section put
-*"the preferred, no-banking path"* in quotation marks under this `[DOC-IBM]` tag. That string
-does not occur anywhere in `screendd/` - `preferred` occurs nowhere in that directory - so the
-quotes asserted verbatim IBM text that does not exist. The substance is sound and follows from
-the function set above; only the quotation was wrong. Searched, absent: recorded so nobody
-re-hunts for the sentence.
+**No IBM sentence calls linear access "the preferred, no-banking path".** `preferred` occurs
+nowhere in `screendd/`; that linear access avoids banking follows from the function set above.
+Searched, absent: recorded so nobody re-hunts for the sentence.
 
 Three consequences that are easy to miss, and that a reader coming from a flat-framebuffer model
 will get wrong:
@@ -616,24 +571,22 @@ will get wrong:
 The **Base Video Subsystem** is resident in **`DOSCALL1.DLL`** (16-bit object 4).
 `VIOCALLS.DLL` (all ~75 `Vio*` entries), `BVSCALLS.DLL`, `AVIOCALLS` and friends are pure
 forwarders into DOSCALLS ordinals; the implementations dispatch through
-`AllVDH` (DOSCALL1 obj4+0x1C12 [2026-10-01: `AllVDH` begins at obj4+0x1BAD per the matched
-`.sym`; `+0x1C12` is its `lds` instruction, and the far call is at `+0x1C1D`. `[OBS-RE]`]):
+`AllVDH` (DOSCALL1 obj4+0x1BAD per the matched `.sym`; its `lds` is at `+0x1C12` and the far
+call at `+0x1C1D` `[OBS-RE]`):
 function number - 0x100, x4, then a **16:16 far call through
-the session's Call Vector Table (CVT)** - `lds bx,[bx+0x360]; sub di,0x100; shl di,2;
+the Call Vector Table (CVT) of the session's video device** - `lds bx,[bx+0x360]; sub di,0x100; shl di,2;
 call far [bx+di]`. The CVT slots are far pointers into whichever Base Video Handler owns that
 function for that session. The BVS dispatcher itself is exported as `DOSCALLS.#845 = BVSMAIN`
 (with `#846 BVSREDRAWSIZE`, `#847 BVSGETPTRDRAWNAME`). [OBS-RE, disassembly of the shipped
 `DOSCALL1.DLL` + entry-table resolution.]
 
-> **NARROWED 2026-08-27 (Rule 1.7): "the session's Call Vector Table" is the wrong noun, and it
-> is the kind of wrong that misleads.** A CVT is not per session. It is **per video device** -
+> **A CVT is not per session.** It is **per video device** -
 > sixteen of them, system-wide (`bvsgCallTables dd 16 dup (0) ;Allow for WDH and 15 real
 > devices`) - and a session holds only a two-byte *index* into that array. The dispatch quoted
 > above says so once you know what its operands are: `bx` arrives as `[BVSCB+0x12]`, the
 > session's device slot, and `0x360` is the offset of `bvsgCallTables` itself within the BVS
-> global segment. The sentence is behaviourally true - the handler reached *is* the one that
-> owns that function for that session - but read as ownership it invites "one CVT per session"
-> or "one CVT re-registered on every switch", and OS/2 does neither. See section 4.4a.
+> global segment. "The session's CVT" invites "one CVT per session" or "one CVT re-registered
+> on every switch", and OS/2 does neither. See section 4.4a.
 
 Control-block layouts for this layer (BVSCB, console areas, the parameter blocks) are IBM-defined:
 [DOC-IBM] IBM DDK `base/inc/bvscb.inc`, `bvsequ.inc`, `bvsparms.inc`.
@@ -644,27 +597,23 @@ Control-block layouts for this layer (BVSCB, console areas, the parameter blocks
 **`BVSDINIT`**, which runs `BVSGLOBALINIT` and then loads video handlers (section 4.3). **So "text mode
 is initialized" - in the sense of VIO being a live, handler-backed OS/2 service - happens at the
 first VIO/BVS call in the system**, whoever makes it, not at a fixed boot stage. Until that
-moment the screen still holds whatever regime B left (the kernel's boot text), and ~~nothing about
-the *hardware* changes at BVS init - BVS adopts the text mode already in effect;~~ its job is
-management (logical buffers, per-session state, fonts, save/restore), not a mode change.
-[2026-10-01: the first BVS transaction of a boot *does* include a mode set. The first
-`VioWrtTTY` in a process whose screen group is 0, while the latch `SYIsetmodefl` (BVS global
-segment `+0x118`) still holds its image value `0xFFFF`, sets the latch to 1 and calls `VioSetMode`
-with a static `VIOMODEINFO` (80x25, colour text, 16 colours), then `DosGetCp` and `VioSetCp`, before
-writing. On the SMP boot of section 4.2a this is the SYSINIT process's first message, and that write's
-`BVSDINIT` entries carry function codes `0x24`, `0x08` (`VioSetMode`), `0x24`, `0x11`. `[OBS-RE]` `DOSCALL1` obj4
-`VIOWRTTTY` +0x3BF7..+0x3C46 and the `VIOMODEINFO` at obj7 +0x110, read 2026-10-01; `[OBS]` section 4.2a.
-Whether the handler's `SetMode` then reprograms the adapter registers on that call was not read or
-observed.]
+moment the screen still holds whatever regime B left (the kernel's boot text). BVS's job is
+management (logical buffers, per-session state, fonts, save/restore), but the first BVS transaction
+of a boot **does** include a mode set: the first `VioWrtTTY` in a process whose screen group is 0,
+while the latch `SYIsetmodefl` (BVS global segment `+0x118`) still holds its image value `0xFFFF`,
+sets the latch to 1 and calls `VioSetMode` with a static `VIOMODEINFO` (80x25, colour text, 16
+colours), then `DosGetCp` and `VioSetCp`, before writing. On the SMP boot of section 4.2a this is the
+SYSINIT process's first message, and that write's `BVSDINIT` entries carry function codes `0x24`,
+`0x08` (`VioSetMode`), `0x24`, `0x11`. `[OBS-RE]` `DOSCALL1` obj4 `VIOWRTTTY` +0x3BF7..+0x3C46 and the
+`VIOMODEINFO` at obj7 +0x110; `[OBS]` section 4.2a. Whether the handler's `SetMode` then reprograms
+the adapter registers on that call was not read or observed.
 
-**`0x0AA9` is NOT a general one-shot latch - it is the "windowed VDH is loaded" flag**
-(CORRECTED 2026-08-16 after an adversarial review caught an earlier revision of this section
-calling it one; the wrong reading is kept here because the correct mechanism is easy to
-misread the same way). `BVSDINIT` writes it in exactly one place: **inside the `param_1 == 0x44`
-windowed branch, and only on success**; the `else`/type-3 (full-screen) branch never sets it, and
-`ULOADWINTHORNVDH` reads it as its own already-loaded guard. Consequences that matter:
+**`0x0AA9` is NOT a general one-shot latch**, though it reads like one. `BVSDINIT` writes it in
+exactly one place: **inside the `param_1 == 0x44` windowed branch, and only on success**; the
+`else`/type-3 (full-screen) branch never sets it, and `ULOADWINTHORNVDH` reads it as its own
+already-loaded guard.
 
-[2026-10-01: IBM's own name for the byte, in the matched `.sym`, is **`FSHELLINITED`**, and
+IBM's own name for the byte, in the matched `.sym`, is **`FSHELLINITED`**, and
 `0x44` is **`vf_ShellInit`** (`vf_ShellInit equ 44h ;68 = VioShellInit`, `[DOC-IBM]` DDK
 `base/inc/bvsparms.inc`). The function code reaches `BVSDINIT` as `BVSMAIN`'s `[bp+0x50]`, which is
 `ParmList`'s `p_viofunc` - the VIO function code of the call that triggered it (`[DOC-IBM]`
@@ -674,26 +623,23 @@ initialisation `DOSSMSGINIT` run by `DosSMInitialize` (ordinal 707). So the flag
 session-manager initialisation of BVS has succeeded", which in this build is also the moment the
 windowed handler is loaded. `[OBS-RE]`: the one writer is obj4 +0x7938; readers +0x185A
 (`BVSMAIN`), +0x7D2E (`BVSGETPTRDRAWNAME`), +0x8204 (`BVSGETVIDEOCALLTABLES`), +0x82D2
-(`ULOADWINTHORNVDH`); read
-2026-10-01.]
+(`ULOADWINTHORNVDH`). Consequences that matter:
 
-- **On a ~~full-screen-only system~~ [2026-10-01: boot on which no shell calls `DosSMInitialize`,
-  e.g. a plain `PROTSHELL=CMD.EXE`] `0x0AA9` is never set, so `BVSMAIN` calls `BVSDINIT` on every
-  BVS call** - the conclusion "init is lazy, triggered by the first BVS call" survives, but there
-  is no one-shot gate in front of it. Do not implement one. [2026-10-01: observed before any
-  shell runs: the SYSINIT process's first console write enters `BVSDINIT` four times, section 4.2a.
-  `[OBS]`]
+- **On a boot on which no shell calls `DosSMInitialize`** (e.g. a plain `PROTSHELL=CMD.EXE`)
+  **`0x0AA9` is never set, so `BVSMAIN` calls `BVSDINIT` on every
+  BVS call** - init is lazy, triggered by the first BVS call, but there
+  is no one-shot gate in front of it. Do not implement one. Before any shell runs, the SYSINIT
+  process's first console write enters `BVSDINIT` four times, section 4.2a `[OBS]`.
 - **The real idempotence lives inside `BVSDINIT`**, in two separate guards: `*(byte*)0x98A & 8`
   gates `BVSGLOBALINIT` (a genuine one-time flag, set on success), and the type-3 branch is
   itself conditional on `*(int*)0x97E == 0 && *(int*)0x980 == 0` - since that branch sets
-  `0x97E = 3`, every later call falls through ~~both branches~~ and returns having done nothing.
-  [2026-10-01: every later call *other than `vf_ShellInit`*. The `0x44` arm has no guard at the
+  `0x97E = 3`, every later call *other than `vf_ShellInit`* falls through and returns having done
+  nothing. The `0x44` arm has no guard at the
   `BVSDINIT` level: it always writes `FFILLDEVBLK = 1` and calls `ULOADWINTHORNVDH` and
   `BVSGETVIDEOCALLTABLES`; it stops recurring only because its success sets `FSHELLINITED`, after
   which `BVSMAIN` no longer calls `BVSDINIT` at all. Names: `0x98A` is `GLOBALFLAGS`, and `0x97E`
   with `0x980` are the low and high words of one dword, `FFILLDEVBLK` (the `.sym` places
-  `MASKFILLDEVBLK` at `0x97A` and the next symbol at `0x982`). `[OBS-RE]` obj4 +0x78DC..+0x7956,
-  2026-10-01.]
+  `MASKFILLDEVBLK` at `0x97A` and the next symbol at `0x982`). `[OBS-RE]` obj4 +0x78DC..+0x7956.
   A third, separate latch (`*(char*)0x321`) gates the hardcoded fallback chain in
   `UINITGENERICVDH` (section 4.3).
 
@@ -701,21 +647,19 @@ windowed handler is loaded. `[OBS-RE]`: the one writer is obj4 +0x7938; readers 
 guards) read directly, 2026-08-16; the flag's windowed-load role is also stated in the
 chain-load trace this section cites.]
 
-`BVSDINIT` takes a ~~type code distinguishing at least two environments~~ [OBS-RE]
-[2026-10-01: argument that is the triggering call's VIO function code, and it distinguishes
+`BVSDINIT` takes an argument that is the triggering call's VIO function code [OBS-RE], and it distinguishes
 exactly two cases: `0x44` (`vf_ShellInit`) and everything else. "Type 3" below is not a code
 passed in; it is the value the second arm stores into `FFILLDEVBLK`, the same `3` the DDK names
-`FnFillInitDevBlock` (`[DOC-IBM]` `vdh/vdh.h`; section 4.4a). `[OBS-RE]` obj4 +0x78F5, +0x794F]:
-- **`0x44` - windowed-VIO environment** [2026-10-01: `vf_ShellInit`, from the session manager's
-  initialisation; see the note above]: loads `BVHWNDW.DLL` specifically
+`FnFillInitDevBlock` (`[DOC-IBM]` `vdh/vdh.h`; section 4.4a). `[OBS-RE]` obj4 +0x78F5, +0x794F:
+- **`0x44` (`vf_ShellInit`, from the session manager's initialisation) - windowed-VIO
+  environment**: loads `BVHWNDW.DLL` specifically
   (`ULOADWINTHORNVDH` - "Winthorn" being the windowed VDH's internal codename), then builds the
-  call tables for that configuration. *(Corrected 2026-08-27, Rule 1.7: this read "the session's
-  call tables" - see section 4.4a; the axis is the video device, not the session.)*
+  call tables for that configuration - per video device, not per session (section 4.4a).
 - **The default/full-screen path (internal type 3)**: no dedicated loader - it falls into the
   same shared `BVSGETVIDEOCALLTABLES`, which performs the config-driven chain load below.
-  [2026-10-01: taken only while `FFILLDEVBLK` is still 0, so in practice only by the boot's
-  first BVS call if that call is not `vf_ShellInit`. On the SMP boot of section 4.2a it is the SYSINIT
-  process's first message. `[OBS-RE]` + `[OBS]`]
+  Taken only while `FFILLDEVBLK` is still 0, so in practice only by the boot's first BVS call if
+  that call is not `vf_ShellInit`. On the SMP boot of section 4.2a it is the SYSINIT process's first
+  message. `[OBS-RE]` + `[OBS]`
 
 ### 4.2a The first BVS call can come from SYSINIT, before any shell `[OBS-RE]`
 
@@ -734,17 +678,8 @@ Read in the Warp 4.5 kernel (14.104a) and DOSCALL1 bytes, 2026-09-30. The facts 
   VIO's router then issues a `VioSetCp` on a screen group's first routed call, and that `VioSetCp` is
   the first call to enter `BVSMAIN`. `BVSDINIT` therefore first runs with that function code, not with
   `0x44`, and takes its re-select arm, which polls each candidate handler's power-up entry.
-- ~~**Without such a write, `0x44` comes first.** If no `DEVICE=` driver writes to the console during
-  INIT, the first `BVSMAIN` entry is the shell's `vf_ShellInit` (`0x44`).~~ [2026-10-01: refuted on
-  the SMP kernel by the `[OBS]` note below. With no `DEVICE=` driver writing, the first entry was
-  still `0x24`, from the kernel's own boot message in SYSINIT. Unmeasured on a uniprocessor kernel.]
-
-~~Which of the two applies is a property of the `CONFIG.SYS`, decidable from the binaries.~~
-[2026-10-01: on the SMP kernel `CONFIG.SYS` does not decide it; the note below.]
-~~**Not established:** whether the kernel's own pre-`DEVICE=` messages take this path.~~
-[2026-10-01: answered by the note below. They do, and they come first.]
-
-- **2026-10-01, observed `[OBS]`:** they do, and they come first. Machine: WSeB 4.50 Rev 14.089,
+- **The kernel's own pre-`DEVICE=` messages come first, with or without such a write** `[OBS]`,
+  2026-10-01. Machine: WSeB 4.50 Rev 14.089,
   HStrict SMP debug kernel, SMP `DOSCALL1.DLL` (`BVSDINIT` at obj4:`0x8576` in that build), one
   virtual CPU. Method: kernel-debugger hardware breakpoints on `BVSDINIT`, `VIOWRTTTY`,
   `DOSPUTMESSAGE` and `BVSMAIN`, two clean boots. In boot A, every removable `DEVICE=` driver that
@@ -753,8 +688,8 @@ Read in the Warp 4.5 kernel (14.104a) and DOSCALL1 bytes, 2026-09-30. The facts 
   (pid 1), screen group 0, re-select arm. The caller is the kernel's own message
   `Processors Initialized: 1`, which reaches `VioWrtTTY` via `syiDisplayMessageR3` ->
   `DosPutMessage` -> `DosWrite`. It is printed before the first `DEVICE=` driver runs. So on this
-  kernel the two cases above do not decide the first call, and *"0x44 comes first"* does not hold.
-  Not measured: a uniprocessor kernel, which may print no such message.
+  kernel `CONFIG.SYS` does not decide the first call, and the shell's `vf_ShellInit` (`0x44`) does
+  not come first even with no `DEVICE=` driver writing. Not measured: a uniprocessor kernel, which may print no such message.
 
 ### 4.3 Which handler DLLs load - configuration, probing, and the hardcoded fallback
 
@@ -766,17 +701,16 @@ The handler list is **configuration, resolved at BVS init** [OBS-RE `VREADENVVAR
    `SET VIO_SVGA=DEVICE(BVHVGA,BVHSVGA)`. The `DEVICE(...)` tag holds the actual BVH module
    names (comma-compound = a chained pair: base handler + chained refinement).
 2. For each candidate: `DOSLOADVIDEOHANDLER` -> `DOSDRIVERENABLE` - which, one level down, is an
-   ordinary `DosLoadModule`/`DosGetProcAddr` pair resolving the module's ~~single exported entry
-   point~~ **`DevEnable`** [2026-10-01: the one entry point it resolves, by the literal name
-   `"DEVENABLE"`; a handler exports others - section 4.4's correction] - then **`FISPOWERUP`**, a real
+   ordinary `DosLoadModule`/`DosGetProcAddr` pair resolving **`DevEnable`**, by the literal name
+   `"DEVENABLE"` (a handler exports other entries too - section 4.4) - then **`FISPOWERUP`**, a real
    hardware-presence check (calls through
    the loaded handler's descriptor and tests a status bit). A handler whose hardware isn't
    present is unloaded and the next candidate tried.
-   [2026-10-01: the poll is not on every load. `FISPOWERUP` has exactly two call sites, both in
+   The poll is not on every load. `FISPOWERUP` has exactly two call sites, both in
    `BVSGETVIDEOCALLTABLES`: the re-select arm taken by a first BVS call that is not
    `vf_ShellInit` (one poll per candidate), and the `vf_ShellInit` arm's promote loop, which
    polls only when more than one device is configured. The per-process re-enable described in
-   section 4.4a polls nothing. `[OBS-RE]` obj4 +0x7E54, +0x8137, read 2026-10-01.]
+   section 4.4a polls nothing. `[OBS-RE]` obj4 +0x7E54, +0x8137.
 3. **If nothing configured powers up**, a hardcoded 7-entry fallback chain is tried in order
    (static data in DOSCALL1's DGROUP): `BVHVGA,BVH8514A` -> `BVHVGA,BVHVGA2` -> `BVHVGA` ->
    `BVHEGA` -> `BVHCGA` -> `BVHVGA2I` -> `BVHINIT`.
@@ -787,16 +721,14 @@ libraries chain-enabled purely through this BVS registry. `DEVINFO=SCR,VGA,VIOTB
 separate, parallel CONFIG.SYS directive supplying the VIO font/code-page table file - data for
 the BVS font machinery (`BvsGetFont`/`BvsSetFont`), not a driver name.
 
-> **NARROWED 2026-08-25 (Rule 1.7): right in substance, wrong consumer.** The file is not read
-> by `BvsGetFont`/`BvsSetFont` - those sit *above* it. The actual reader is the **BVH**:
+> **The file is not read by `BvsGetFont`/`BvsSetFont`** - those sit *above* it. The actual reader is the **BVH**:
 > `GetCodePage()` (DDK `video/src/video/svdh/bvhfont.c`) opens the file named
 > in the **CDIB** (`\SHAREMEM\DOS\CDIB`, populated by `COUNTRY=`/`CODEPAGE=`/`DEVINFO=SCR`
 > together - one mechanism, not three), reads `FONTFILEHDR` + the `ffh_numfonts` ULONG offset
 > table, and builds a `RomCP_tbl[]` of `{CodePageID, FontPTR, BaseRows, BaseColumns}`;
 > `FindCPFont(env, PelRows, PelColumns, CodePageID)` then selects on that triple and `SetHWFont`
 > programs it. **Selection is by code page and cell dimensions, never by mode number** - which
-> is what settles the open question at ~~section 2.2~~ [2026-10-01: section 2.1, the "Open" paragraph; section 2.2 is
-> Alt-F1] above. `DEVICE=...\VSVGA.SYS` is
+> is how a `DEVINFO=SCR` load changes the glyphs at an unchanged mode number (section 2.1 above). `DEVICE=...\VSVGA.SYS` is
 unrelated to all of this (a VDM virtual video driver, LX module type 5, loaded through the
 ordinary `DEVICE=` path).
 
@@ -805,16 +737,15 @@ ordinary `DEVICE=` path).
 [DOC-IBM] IBM DDK `video/src/video/svdh/` (the SVGA Video Device Handler - a complete, C-language
 chained BVH) plus the XGA BVH (`pmvideo/xgabvh20`):
 
-- A BVH exports ~~**one** entry point~~, `DevEnable`, whose job is to fill/override slots in the
-  **CVT** [2026-10-01, on "exports one entry point": `DevEnable` is the one *initialisation*
-  export, but a BVH exports others. IBM's `vdhvga.def` lists `DEVENABLE` with fourteen IOPL
+- A BVH's one *initialisation* export is `DevEnable`, whose job is to fill/override slots in the
+  **CVT**. A BVH exports other entries too. IBM's `vdhvga.def` lists `DEVENABLE` with fourteen IOPL
   hardware entries declared with parameter-word counts (`SETMAPMASK`, `ACCESSCURSORPOS` ...
   `ACCESSHARDWARE`, `ACCESSREGISTER`, `CHARFONTEND`, `SET132`, ...); `vdhwndw.def` lists `DEVENABLE`
   and `BUFFERUPDATE`; the SVGA handler's makefile adds `SETDIAMONDCLK`, `SETNUMBER9CLK`,
   `_WDPanelOn`. `[DOC-IBM]` DDK `video/src/video/vdh/vdhvga.def`, `vdhwndw.def`, `svdh/makefile`.
   The shipped handlers agree: `BVHVGA.DLL` names fifteen exports, `BVHWNDW.DLL` names `DEVENABLE`,
-  `BUFFERUPDATE` and `GETCONFIG`. `[OBS-RE]` resident-name tables, read 2026-10-01.]
-  - the 256+-entry function table (function codes from 0x100 up; the dispatcher
+  `BUFFERUPDATE` and `GETCONFIG`. `[OBS-RE]` resident-name tables. The CVT is
+  the 256+-entry function table (function codes from 0x100 up; the dispatcher
   subtracts 0x100) covering `InitEnv`, `GetMode`/`SetMode`, buffer access, cursor, fonts,
   `SaveEnv`/`RestoreEnv` (CVT 258/259), `BufferUpdate`, print-screen, etc. Slots a handler
   leaves untouched keep the previous handler's (or DOSCALL1's own default) pointer - this is
@@ -951,27 +882,24 @@ seltable        ENDS                    ;@S10
 ```
 
 A screen group has one master BVSCB, one *first* master ENVB and one *first* master LVB; where a
-screen group needs a further environment or logical buffer, IBM ~~**chains** it~~
-(`selt_nextenvb`/`selt_nextlvb`) rather than replacing the master.
-[2026-10-01: not a chain: an **array of pairs indexed by configuration number**. `GetBVSCB` walks
+screen group needs a further environment or logical buffer, IBM adds it rather than replacing
+the master - not as a chain, though the field names `selt_nextenvb`/`selt_nextlvb` suggest one,
+but as an **array of pairs indexed by configuration number**. `GetBVSCB` walks
 the record from `selt_envb` in steps of two words, one ENVB/LVB pair per configured device
 (`ILASTVDH` pairs, or one for a windowed group), and later selects the current one by
-`(bvs_curconfig - 1) x 4`. `[OBS-RE]` `DOSCALL1` obj4 `GetBVSCB` +0x14D8..+0x1606, read 2026-10-01;
-section 5.1 has the allocation detail.] There is no shape in this
+`(bvs_curconfig - 1) x 4`. `[OBS-RE]` `DOSCALL1` obj4 `GetBVSCB` +0x14D8..+0x1606;
+section 5.1 has the allocation detail. There is no shape in this
 design in which a second writer overwrites an established screen group's entry.
 
-> **SHARPENED 2026-08-28 (Rule 1.7) - what "a further environment" MEANS, because leaving it
-> unsaid invites a specific wrong reading.** The paragraph above is correct and is kept; it just
-> does not say *when* a screen group needs a second ENVB, and the tempting answer - "when a second
-> process attaches" - is wrong. Every seltable field carries the change tag `@S10`, and
+> **A screen group needs a further ENVB per config, not per process.** The tempting answer -
+> "when a second process attaches" - is wrong. Every seltable field carries the change tag `@S10`, and
 > `bvscb.inc`'s own change log reads
 > `;@S10 = 05/11/89 STJ, Retain separate ENVB/LVB for each config, B701174`. **Per config**, i.e.
 > per entry in `SET VIDEO_DEVICES=` (section 4, *A "configuration" is an entry in `SET VIDEO_DEVICES=`*),
 > consistent with the neighbouring `selt_flags` *"Active config flags"* and the per-session BVSCB's
 > `bvs_numconfigs`/`bvs_confignum`/`bvs_curconfig`. A second **process** does not add a link; it
-> obtains its own selector for the existing segment, by name - see section 5.1, which also records how.
-> The "joins it, does not re-create it" conclusion above is unaffected and in fact strengthened:
-> section 5.1 supplies IBM's actual join routine.
+> obtains its own selector for the existing segment, by name - see section 5.1, which also records
+> IBM's actual join routine.
 
 The call target at `0xe01e:0x423a` is **`DOSSMGETMEM`** - `0x1C03423A` in `DOSCALL1.DLL`'s own
 symbol table, i.e. the empty-slot branch really does allocate a record of `bvsgSelTablesz` bytes
@@ -1165,12 +1093,11 @@ This also explains the field's name and a puzzle recorded in `infoseg.md`: `SIS_
 the **full-screen** screen groups, which is why a live system can report `SIS_MaxScrnGrp = 16`
 while carrying session ids 17, 18 and 19. It does **not** revive the Warp-3 three-way id table
 (`4-15` full-screen / `16-31` windowable VIO / `32-255` PM) that `infoseg.md` measured as no
-longer describing Warp 4.5 - the boundary here is two-way, full-screen versus everything else,
-and the ids that measurement observed were all above it. [2026-10-01: not all. The started
-sessions' ids (16 to 19, and 4080 for a DOS session) were above `bvsg_maxbase` = 15, but the same
-capture has screen group 0 (pid 1, SYSINIT) and screen group 1 (the shell, `PMSHELL`) at or below
-it. `infoseg.md`, "Measured on a live Warp 4.5 system", `[OBS]`, WSeB CP2 with the PM desktop up,
-2026-08-20.] **A capture containing an actual
+longer describing Warp 4.5 - the boundary here is two-way, full-screen versus everything else.
+In that measurement the started sessions' ids (16 to 19, and 4080 for a DOS session) were above
+`bvsg_maxbase` = 15, while screen group 0 (pid 1, SYSINIT) and screen group 1 (the shell,
+`PMSHELL`) were at or below it. `infoseg.md`, "Measured on a live Warp 4.5 system", `[OBS]`, WSeB
+CP2 with the PM desktop up, 2026-08-20. **A capture containing an actual
 full-screen session, confirming its id lands at or below `SIS_MaxScrnGrp - 1`, has not been
 taken.**
 
@@ -1227,17 +1154,15 @@ has exactly three - `UINITGENERICVDH`, `ULOADWINTHORNVDH` and `BVSGETVIDEOCALLTA
 are initialization routines; no screen-switch path reaches any of them. **Nothing re-runs
 `DevEnable` on a session switch.** `[OBS-RE]`
 
-[2026-10-01, narrowing "initialization": the initialisation is **per process**, not only per
-boot. `BVSGETVIDEOCALLTABLES` has four call sites, and two of them call it with both name-table
+The initialisation is **per process**, not only per boot. `BVSGETVIDEOCALLTABLES` has four call sites, and two of them call it with both name-table
 arguments null, which selects an arm that re-runs `DOSLOADVIDEOHANDLER` for every configured
 device (slots 1..`ILASTVDH`), or `ULOADWINTHORNVDH` when the shell has initialised BVS and the
 caller's screen group is above `bvsg_maxbase`: `BVSMAIN` +0x18C0, reached when the process's
 `bvsi_gdtsel` is still 0 (its first BVS call), and `BvsInit` +0x1335, for a windowed screen group,
 once per process (a bit in the per-process instance data). A handler DLL is loaded per process,
 so each process that uses VIO runs `DosLoadModule` and the handler's `DEVENABLE` again; the
-handler's own `FIRST_INIT`-style guard (below) is what keeps that from refilling the table. The
-conclusion stands: no switch path reaches it. `[OBS-RE]` obj4 +0x1897..+0x18C0, +0x131E..+0x1341,
-+0x8200..+0x8270, read 2026-10-01.]
+handler's own `FIRST_INIT`-style guard (below) is what keeps that from refilling the table. Still,
+no switch path reaches it. `[OBS-RE]` obj4 +0x1897..+0x18C0, +0x131E..+0x1341, +0x8200..+0x8270.
 
 **Two enable subfunctions, both at initialization, both targeting the same table.** `[DOC-IBM]`
 Display Device Driver Reference, *Loadable Device Drivers*:
@@ -1254,12 +1179,12 @@ accepts subfunction 1 only (otherwise `PMERR_DEV_FUNC_NOT_INSTALLED`) `[OBS]` `w
 has no pre-`DEVICE=` role. The shipped BVS agrees from the other side: it stores the subfunction in
 a global that `DOSLOADVIDEOHANDLER` passes straight through to `DOSDRIVERENABLE`, and sets it to
 **1** on the windowed-handler path and **3** on the boot path. `[OBS-RE]`
-[2026-10-01: the global is `FFILLDEVBLK` (obj7 `+0x97E`, a dword). The boot path's `3` covers only
+The global is `FFILLDEVBLK` (obj7 `+0x97E`, a dword). The boot path's `3` covers only
 the configured-candidate poll: when no configured candidate is left enabled (two sites, one per
 arm), `BVSGETVIDEOCALLTABLES` stores **1**
 before calling `UINITGENERICVDH`, so the hardcoded fallback chain is enabled with subfunction 1.
 Nothing stores 0, so once set it stays 1 or 3 for the boot. `[OBS-RE]` obj4 +0x7EAF..+0x7EBD,
-+0x7FF2..+0x8000, and the census of every store to `+0x97E`, read 2026-10-01.]
++0x7FF2..+0x8000, and the census of every store to `+0x97E`.
 
 #### Nothing copies a call table into per-session storage - `[OBS-RE]`, negative result
 
@@ -1312,7 +1237,7 @@ same error is copied between two BVH trees.
 
 **The prose says 275**, twice, in `svdh/bvhmain.c`'s `GetPhysBuf` header - *"LINKAGE: CALL FAR
 ( via BVS-DDI call vector table entry 275 )"* and *"ULONG Function ( Call vector table entry =
-275 )"*. `vdh/vdhmain.c:1385,~~1391~~` [2026-10-01: `:1393`, checked against the DDK file] carries the identical pair, so it was **copied**, not typed
+275 )"*. `vdh/vdhmain.c:1385,1393` carries the identical pair, so it was **copied**, not typed
 twice.
 
 **Four independent sources say 272, and they win** (where documentation and implementation
@@ -1470,21 +1395,20 @@ which video environment BVS/PM builds for it:
 | Session type | Handler / path | Output reaches the screen via |
 |---|---|---|
 | Full-screen VIO (SGIDs 4-15) | full-screen BVH chain (`BVHVGA`/`BVHSVGA`...) | LVB -> PVB (real B800 text memory) when foreground; hardware-state SaveEnv/RestoreEnv on switch |
-| Windowed VIO (SGIDs 16-31) | `BVHWNDW` (+PMVIOP shield) | `BVSDINIT(0x44)` loads BVHWNDW [2026-10-01: first in the process that initialises the session manager, through `vf_ShellInit` (section 4.2); each further process in a windowed group loads it again at its first BVS call (section 4.4a)]; its `InitEnv` -> `ShieldInit` -> `PMVIOP.WinCreateConsole` creates the VioShield frame window; paints via AVIO `GreEntry5`/`BufferUpdate` into the PM screen like any window [OBS-RE, static import `BVHWNDW`->`PMVIOP.WINCREATECONSOLE` + live-driven chain] |
+| Windowed VIO (SGIDs 16-31) | `BVHWNDW` (+PMVIOP shield) | `BVSDINIT(0x44)` loads BVHWNDW - first in the process that initialises the session manager, through `vf_ShellInit` (section 4.2); each further process in a windowed group loads it again at its first BVS call (section 4.4a); its `InitEnv` -> `ShieldInit` -> `PMVIOP.WinCreateConsole` creates the VioShield frame window; paints via AVIO `GreEntry5`/`BufferUpdate` into the PM screen like any window [OBS-RE, static import `BVHWNDW`->`PMVIOP.WINCREATECONSOLE` + live-driven chain] |
 | PM (SGIDs 32-255, one shared screen group) | no BVH - the GRE/display-driver chain (section 7) | each process's own mapped VRAM aperture |
 | Hard-error/popup (SGID 0), VIO popups (SGID 3) | BVS popup/save machinery (`VioPopUp`) over whatever is foreground | temporary screen takeover, restored by the same save/restore machinery |
 
-(SGID ranges: [DOC-IBM] *OS/2 Debugging Handbook* glossary - 0 hard-error popups, 1 shell,
-2 real mode, 3 VIO popup, 4-15 full-screen, 16-31 windowable VIO, 32-255 PM, all PM sessions
-sharing one screen group.)
-[2026-10-01: the per-type ranges in the table's first column do not hold on Warp 4.5, and nor
-does "one shared screen group" for PM. On a running WSeB CP2 with the PM desktop up, session ids
+(SGID ranges: [DOC-IBM] *OS/2 Debugging Handbook* glossary, Warp-3 era - 0 hard-error popups,
+1 shell, 2 real mode, 3 VIO popup, 4-15 full-screen, 16-31 windowable VIO, 32-255 PM, all PM
+sessions sharing one screen group.) The per-type ranges in the table's first column do **not**
+hold on Warp 4.5, and nor does "one shared screen group" for PM. On a running WSeB CP2 with the PM desktop up, session ids
 were allocated from one sequential counter for every type (windowable VIO 17 and 18, PM 16 and
 19, each PM session its own id), and `SIS_MaxScrnGrp` read 16. `infoseg.md`, "Measured on a live
 Warp 4.5 system", `[OBS]` 2026-08-20. What decides the video path is the two-way boundary of
 section 4.4a: an id at or below `SIS_MaxScrnGrp - 1` dispatches through the full-screen handler's
 table, one above it through the windowed handler's. Read the ranges as the Debugging Handbook's
-(Warp-3-era) description, not as the rule.]
+description, not as the rule.
 
 **Note the shell screen group (SGID 1) is its own entry, distinct from the 4-15 full-screen
 range** - the latter is for *user-started* full-screen sessions. A VIO `PROTSHELL=` therefore
@@ -1496,40 +1420,31 @@ Debugging Handbook's `.P` worked example - not from traced session-creation code
 
 ### 5.1 How a session's BVSCB / ENVB / LVB are reached from more than one process - `[DOC-IBM]` + `[INF]`
 
-> **CORRECTED 2026-08-28 (Rule 1.7), same day, before anything was built on it.** The first version
-> of this section was titled the same way but claimed **one** mechanism for all three objects:
-> *"The segments are NAMED and per SCREEN GROUP"*, `[DOC-IBM]`, citing `bvsgBvscbName`. That
-> citation names the **BVSCB only**, and IBM's own source contradicts the generalisation: the ENVB
-> and the LVB are `DosAllocSeg(..., SEG_GETTABLE)` segments, and **no `\SHAREMEM\` name for either
-> exists anywhere in the DDK** (exhaustive: the only such names under `base/inc` and `video/src` are
-> `\SHAREMEM\BVS\BVS[sg]` and `\SHAREMEM\DOS\CDIB`). The error was over-generalisation from a
-> real citation, and it is kept marked because the corrected answer below is *better* than the wrong
-> one - IBM uses **two different sharing primitives**, and which one applies to which object is the
-> whole content of this section.
-
-**There are TWO mechanisms here, not one.** The BVSCB is shared by NAME; the ENVB and the LVB are
-per-process allocations marked GETTABLE. Both end with the reader holding **its own selector**,
+**There are TWO mechanisms here, not one**, though `bvsgBvscbName` invites reading all three
+objects as named segments. The BVSCB is shared by NAME; the ENVB and the LVB are per-process
+`DosAllocSeg(..., SEG_GETTABLE)` allocations, and **no `\SHAREMEM\` name for either exists anywhere
+in the DDK** (exhaustive: the only such names under `base/inc` and `video/src` are
+`\SHAREMEM\BVS\BVS[sg]` and `\SHAREMEM\DOS\CDIB`). Both end with the reader holding **its own selector**,
 which is why neither produces a cross-process selector problem - but they get there differently, and
 conflating them produces a design IBM does not have.
 
 A screen group's video state is not private to the process that started the session. Any process
 in that screen group - a child spawned by the session leader, an AVIO client, a popup - has to
-reach the same BVSCB, ENVB and LVB. ~~IBM's mechanism is uniform and has three parts.~~
-[2026-10-01: struck as left behind by the 2026-08-28 correction above, which replaced "one
-mechanism" with two; the subsections below are the two mechanisms and how `seltable` joins them.]
+reach the same BVSCB, ENVB and LVB. The subsections below are the two mechanisms and how
+`seltable` joins them.
 
 #### Mechanism 1 - the BVSCB is NAMED, per SCREEN GROUP
 
-[2026-10-01, added - BVS itself does this, for every screen group and every process, so the
-model no longer rests on the `EPOCH`-only handler routine below. `DOSCALL1`'s `GetBVSCB` copies
+BVS itself does this, for every screen group and every process `[OBS-RE]`, so the model does not
+rest on the `EPOCH`-only handler routine below. `DOSCALL1`'s `GetBVSCB` copies
 `bvsgBvscbName` to its stack, patches the `sg` placeholder with the screen-group number as two
 hex digits, and calls `DosAllocShrSeg` (`DOSCALLS` ordinal 35) for `bvsgBvscbSize` bytes into the
 per-process instance cell `bvsi_bvssel`; if that fails it calls `DosGetShrSeg` (ordinal 36) on the same
 name. A process that already holds a selector skips both. `[OBS-RE]` obj4 +0x13DC..+0x1463 with the
-LX import fixups at +0x142A/+0x1439 resolved, read 2026-10-01; ordinal names `[DOC]` the osfree
+LX import fixups at +0x142A/+0x1439 resolved; ordinal names `[DOC]` the osfree
 ordinal reference. IBM's own statement of what the getter receives: *"The selector returned by
 DosGetShrSeg is the same as the one returned by the DosAllocShrSeg call"* (`[DOC]` Control
-Program Reference, `DosGetShrSeg` Remarks, as reprinted on EDM2).]
+Program Reference, `DosGetShrSeg` Remarks, as reprinted on EDM2).
 
 The BVS global data segment carries the name template
 
@@ -1599,9 +1514,9 @@ for the windowed handler in this tree. It is **corroboration** for the general m
 foundation - the two facts the model actually rests on, the screen-group-named segment and the
 per-process instance data, are both unconditional (below, and `bvsgBvscbName` above).
 
-#### Mechanism 2 - the ENVB and the LVB are per-process `DosAllocSeg` segments marked `SEG_GETTABLE`
+#### Mechanism 2 - the ENVB and the LVB are per-process segments marked `SEG_GETTABLE`
 
-[2026-10-01, on the heading: for the screen group's own ENVB and LVB - the ones `seltable`
+For the screen group's own ENVB and LVB - the ones `seltable`
 holds - the allocator is BVS, not the handler, and the call is `DosAllocHuge`, not
 `DosAllocSeg`. When a pair in the screen group's `seltable` record is empty, `GetBVSCB` asks the
 handler for the sizes (`AllVDH` function `0x104`) and calls `DosAllocHuge` (`DOSCALLS` ordinal 40) with
@@ -1610,9 +1525,8 @@ When the pair is already filled it calls **`DosGetSeg` (ordinal 121) on the sele
 (skipped when the per-process cell at instance-data `+0x2F8` is set, which `GetBVSCB` does only for screen group 3), `DosSizeSeg` (ordinal 126), and `DosReallocHuge` (ordinal 42) if the segment
 is too small. It then copies the current configuration's pair into `bvsi_envsel`/`bvsi_lvbsel`.
 `[OBS-RE]` obj4 +0x14D8..+0x1606, import fixups +0x150A, +0x1518, +0x153C, +0x1567, +0x158B,
-+0x15B4 resolved, read 2026-10-01; ordinal names `[DOC]` osfree. The `CreateAvio` allocations
-quoted below are the handler's AVIO presentation space, a different object. So `SEG_GETTABLE` is
-right, and the getter is BVS.]
++0x15B4 resolved; ordinal names `[DOC]` osfree. The `CreateAvio` allocations quoted below are the
+handler's AVIO presentation space, a different object; there the handler calls `DosAllocSeg`.
 
 `CreateAvio` allocates the AVIO presentation space - a `wdhenvironment`, i.e. **the ENVB**
 (`wdhequ.inc`: `env_viops`, `env_conhandle`, `env_processes`, the mode data) - like this
@@ -1647,19 +1561,15 @@ the `DosAllocSeg`/`DosGetSeg` model gives the recipient **its own selector** for
 (The full-screen VDH allocates with flag `0` = `SEG_NONSHARED` for its own buffers - `vdhmain.c`,
 `vdhfont.c` - so gettability here is a deliberate property of the AVIO/windowed path, not a default.)
 
-**What is NOT established:** a `DosGetSeg` call on the *main* ENVB is not in this tree.
-[2026-10-01: established in `DOSCALL1`: `GetBVSCB` makes it, on the selector published in
-`seltable` - see the note under this heading. The sentence stays true of the DDK's handler
-source, which is all "this tree" covered.] The
-`DOSGETSEG` uses present are all `@IBM J-DBCS_A`/`@IBM J-EPOCH_A` - the DBCS second LVB and the
-EPOCH BVSCB. So `SEG_GETTABLE` on these two allocations is `[DOC-IBM]` and unconditional, and *that
-some process actually gets them* is `[INF]` from the flag. BVS's own implementation
-(`BVSMAIN`/`OS2CHAR`) is not in this tree, so its absence here bounds the BVH handlers only.
+**The `DosGetSeg` call on the *main* ENVB is not in the DDK's handler source; it is in
+`DOSCALL1`'s `GetBVSCB`**, on the selector published in `seltable` (the note under this heading).
+The DDK's `DOSGETSEG` uses are all `@IBM J-DBCS_A`/`@IBM J-EPOCH_A` - the DBCS second LVB and the
+EPOCH BVSCB. So `SEG_GETTABLE` on these two allocations is `[DOC-IBM]` and unconditional, and BVS
+gets them `[OBS-RE]`.
 
 #### What `seltable` is FOR: discovery, with a per-PS lifetime - `[DOC-IBM]`
 
-This is where the two mechanisms meet, and it is the part the first version of this section got
-wrong. `ExtVIO` publishes the AVIO selectors into the screen group's `seltable`
+This is where the two mechanisms meet. `ExtVIO` publishes the AVIO selectors into the screen group's `seltable`
 (`[DOC-IBM]` `wdhmain.asm`, no `IFDEF`) - and note **`cx` is the per-process AVIO PS selector**
 taken from `addr_list` a few instructions earlier:
 
@@ -1683,36 +1593,22 @@ and `vf_DestroyPS` **zeroes the same three fields**, re-deriving the entry from 
 ```
 
 A set-on-CreatePS / clear-on-DestroyPS lifetime is **not** the lifetime of a table of stable
-system-wide values; it is the lifetime of a *registration*. Read together with `SEG_GETTABLE`, the
-coherent reading is that `seltable` tells an interested party **which segment to get**, and the
-getter then derives its own selector ~~- not that a selector is published for another process to load
-directly~~. `[INF]`, but it is the only reading under which both the gettable flag and the teardown
-make sense.
-[2026-10-01: the struck half is refuted, and the gettable flag does not need it. Under the
-`DosAllocSeg`/`DosGetSeg` model **the published selector value is the one the getter uses**: IBM
-says the allocating process *"must pass the selector of the segment to the recipient process
-using some means of interprocess communication"* and the recipient passes that selector to
-`DosGetSeg` (`[DOC]` Control Program Reference, `DosGetSeg` Remarks, as reprinted on EDM2).
-`DOSCALL1`'s `GetBVSCB` does exactly that with the selectors in `seltable`: `DosGetSeg` on the
-stored value, then that same value into `bvsi_envsel`/`bvsi_lvbsel` (`[OBS-RE]`, the Mechanism 2
-note). So `seltable` is a registry of selector values, and "getting" one is a `DosGetSeg` on it,
-not a derivation of a different selector.]
+system-wide values; it is the lifetime of a *registration*. **`seltable` is a registry of selector
+values, and "getting" one is a `DosGetSeg` on the published value** - not a derivation of a
+different selector. Under the `DosAllocSeg`/`DosGetSeg` model the published value is the one the
+getter uses: IBM says the allocating process *"must pass the selector of the segment to the
+recipient process using some means of interprocess communication"* and the recipient passes that
+selector to `DosGetSeg` (`[DOC]` Control Program Reference, `DosGetSeg` Remarks, as reprinted on
+EDM2). `DOSCALL1`'s `GetBVSCB` does exactly that with the selectors in `seltable`: `DosGetSeg` on
+the stored value, then that same value into `bvsi_envsel`/`bvsi_lvbsel` (`[OBS-RE]`, the Mechanism 2
+note).
 
-**A competing reading, stated so it is not buried:** that a shared-arena selector is numerically
-identical in every process (the LDT is tiled, the index is a function of the linear address), so the
-published value would be directly usable. That is true for objects in the shared arena - but these
-two are `DosAllocSeg` segments, not shared-arena objects, so it does not rescue `selt_envb`
-specifically. Anyone depending on a direct cross-process load of `selt_envb` needs the reader's own
-code, which is not in this tree.
-[2026-10-01: the reader's code is `DOSCALL1`'s `GetBVSCB`, and it does load the published value -
-after `DosGetSeg` on it, not directly and not by the tiled-arena argument. See the note above.
-`[OBS-RE]`]
+**The tiled-arena argument does not apply to these two.** A shared-arena selector is numerically
+identical in every process (the LDT is tiled, the index is a function of the linear address), but
+the ENVB and LVB are not shared-arena objects; BVS loads the published value only after `DosGetSeg`
+on it. `[OBS-RE]`
 
-#### Per-process selectors live in the handler's INSTANCE data, ~~and are never published for another process to dereference~~
-
-[2026-10-01: the struck clause is contradicted two paragraphs below by the same routine writing
-them into `seltable`, and BVS's `GetBVSCB` does dereference published `seltable` selectors in
-another process after `DosGetSeg` (the Mechanism 2 note). `[OBS-RE]` + `[DOC-IBM]`]
+#### Per-process selectors live in the handler's INSTANCE data
 
 `[DOC-IBM]` `bvscb.inc`, `bvhidata STRUC` - the BVH instance segment, one per process - holds the
 selector set under IBM's own per-process prefix:
@@ -1751,31 +1647,18 @@ instructions later is commented **"Update BVS Instance data"**.
 The same routine also writes those values into the screen group's `seltable` - see *What `seltable`
 is FOR* above, which is where that publication is explained and bounded.
 
-> **SUPERSEDED 2026-08-28 (Rule 1.7), hours after it was written.** This spot previously carried a
-> reconciliation reading: *"That is only sound because a shared-arena selector is the same number in
-> every process ... so the seltable is a registry of well-known values"*, with a corroboration note
-> saying the code *"is self-consistent only under that reading (a per-process-varying selector in a
-> system-wide table would be a live bug in shipped IBM code)"*. **The instruction three lines below
-> the end of that quote block refutes it**: `mov ds:[di].selt_envb,cx`, where `cx` is the
-> per-process AVIO PS selector the same passage annotates as such. IBM does put a per-process
-> selector in that table; the `SEG_GETTABLE` + per-PS-teardown reading above is what makes that
-> coherent. The tiled-LDT premises themselves are sound and are used above where they apply - to
-> shared-arena objects, which these two are not. **The lesson is the stopping point: the quote ended
-> exactly where the counter-evidence began.**
+> **IBM does put a per-process selector in that table**: `mov ds:[di].selt_envb,cx`, where `cx`
+> is the per-process AVIO PS selector the passage above annotates as such. A "registry of
+> well-known values", resting on shared-arena selectors being the same number in every process,
+> does not hold for these two segments.
 
-**The invariant this section actually supports - `[INF]`, synthesised from both mechanisms:** a
-reader in another process ends up holding **its own selector** in every case IBM demonstrates -
-by name for the BVSCB (`Get_BVSCB` -> `DosGetShrSeg`), by the gettable-segment model for the ENVB and
-LVB. Nothing in the BVH source requires a process to load a selector value that another process
-computed. That is the property, and it does not depend on the disputed reading above.
-[2026-10-01: narrower than stated. For the BVSCB it holds and is now `[OBS-RE]` in BVS itself
-(`DosAllocShrSeg`/`DosGetShrSeg` by name; IBM documents the returned selector as the same number
-in every process). For the ENVB and LVB, BVS does load a selector value another process
-allocated, after `DosGetSeg` on it - the documented `SEG_GETTABLE` protocol. The property is
-"every process obtains *access* before it loads", not "no process loads another's selector
-value". `[OBS-RE]` + `[DOC]`]
+**The invariant both mechanisms support: every process obtains *access* before it loads a
+selector** `[OBS-RE]` + `[DOC]`. For the BVSCB, by name (`DosAllocShrSeg`/`DosGetShrSeg`; IBM
+documents the returned selector as the same number in every process). For the ENVB and LVB, BVS
+loads a selector value another process allocated, after `DosGetSeg` on it - the documented
+`SEG_GETTABLE` protocol. It is not "no process loads another's selector value".
 
-#### `selt_nextenvb`/`selt_nextlvb` do NOT chain processes - `[DOC-IBM]`; that they ~~chain~~ configurations is ~~`[INF]`~~ [2026-10-01: hold the further configurations' pairs, by position - `[OBS-RE]`, below]
+#### `selt_nextenvb`/`selt_nextlvb` do NOT chain processes - `[DOC-IBM]`; they hold the further configurations' pairs, by position - `[OBS-RE]`
 
 `seltable` is easy to misread as a per-attachment chain, because its fields say "Master", "First"
 and "Next":
@@ -1812,25 +1695,15 @@ per configuration, laid out so the header and each pair are the same size for ea
 So a second process attaching does **not** add a link to this chain - the refutation is solid, and
 it is what this subsection is for.
 
-**The replacement reading is weaker than the refutation, and the strongest evidence for both is a
-negative result - `[OBS]`, recorded per the negative-results rule.** `selt_nextenvb` and
-`selt_nextlvb` have **zero references in the entire DDK**: no read, no write, in any `.asm`, `.c` or
-`.inc`. They are declared and never touched. That kills the per-attachment reading outright (nothing
-chains them per attachment) and it equally means nothing chains them per *configuration* either -
-so "one ENVB and one LVB per active configuration" is `[INF]` from the `@S10` change-log line plus
-field adjacency, not something the code demonstrates.
-[2026-10-01: BVS's own code does demonstrate it. `GetBVSCB` fills the record from `selt_envb`
-onward in two-word pairs, one per configuration (`ILASTVDH` of them, or one for a windowed group),
-and `BvsFree` frees the same run of words (`(bvsgSelTablesz + 2 - 6) / 2`). The fields have no
-reader by *name* because BVS addresses them by position. So "one ENVB and one LVB per configured
-device, in configuration order" is `[OBS-RE]`: `DOSCALL1` obj4 `GetBVSCB` +0x14D8..+0x15CB, read
-2026-10-01; `BvsFree` +0x6E83, read 2026-09-30 (the teardown subsection below).] **Bound on that negative result:** BVS's own
-implementation (`BVSMAIN`, `OS2CHAR`) is not in this tree, so "unused" covers the BVH handlers only,
-not the system.
-
-What is `[DOC-IBM]` here is narrow and worth keeping separate from what is inferred: the `@S10`
-change was *"Retain separate ENVB/LVB for each config"*, and `selt_flags` is *"Active config
-flags"*. What those two fields are actually used for by BVS is unestablished.
+**`selt_nextenvb` and `selt_nextlvb` have zero references by name in the entire DDK** `[OBS]`: no
+read, no write, in any `.asm`, `.c` or `.inc` (the DDK has no BVS source, so this covers the BVH
+handlers only). BVS addresses them by position: `GetBVSCB` fills the record from `selt_envb` onward
+in two-word pairs, one per configuration (`ILASTVDH` of them, or one for a windowed group), and
+`BvsFree` frees the same run of words (`(bvsgSelTablesz + 2 - 6) / 2`). So "one ENVB and one LVB
+per configured device, in configuration order" is `[OBS-RE]`: `DOSCALL1` obj4 `GetBVSCB`
++0x14D8..+0x15CB; `BvsFree` +0x6E83 (the teardown subsection below). It matches IBM's `@S10` change,
+*"Retain separate ENVB/LVB for each config"* `[DOC-IBM]`. What BVS uses `selt_flags` (*"Active
+config flags"*) for is not established.
 
 #### Teardown: for a windowed session the ENVB is the console's presentation space - `[OBS-RE]` + `[DOC-IBM]`
 
@@ -1847,28 +1720,26 @@ IBM's `RegSave` comment calls the environment selector *"PS selector"*. **The wi
 is therefore the session's ENVB, and its LVB is the session's LVB.**
 
 **Who frees what, at session end** (session type 2):
-1. The session manager's child-exit path calls `VioFree`, which enters `BVSMAIN` with `vf_Free`.
-   [2026-10-01, conditions the step omits: the child-exit path calls `VioFree` for session-type
-   bytes 2 and 3; `VioFree` returns 402 unless the caller is one of the two session-manager pids,
+1. The session manager's child-exit path calls `VioFree` (for session-type bytes 2 and 3), which
+   enters `BVSMAIN` with `vf_Free`. `VioFree` returns 402 unless the caller is one of the two session-manager pids,
    and enters `BVSMAIN` only when the target group's SGCB word `+0x58` is 0 (otherwise it clears
-   that word instead). `[OBS-RE]` `DOSCALL1` obj4 `VIOFREE` +0x4E4B..+0x4F21, read 2026-09-30.]
-2. `BvsFree` calls the handler's extended entry ~~with `vf_Free`~~.
-   [2026-10-01: the call is `AllVDH` with function `0x114` (the extended entry) and is `[OBS-RE]`;
-   that the handler then sees `vf_Free` as its sub-code is `[INF]`: `BVSMAIN` remaps only `AL` and
-   leaves the code in `p_viofunc`, but the handler's read of it was not traced.]
+   that word instead). `[OBS-RE]` `DOSCALL1` obj4 `VIOFREE` +0x4E4B..+0x4F21.
+2. `BvsFree` calls the handler's extended entry: `AllVDH` with function `0x114` `[OBS-RE]`. That
+   the handler then sees `vf_Free` as its sub-code is `[INF]`: `BVSMAIN` remaps only `AL` and
+   leaves the code in `p_viofunc`, but the handler's read of it was not traced.
 3. The windowed handler frees only its DBCS work buffers. Its `ShieldTerm` calls `WinDestroyConsole`.
 4. `WinDestroyConsole` posts message `0x333` to the console window. If the queue is full it sleeps
    250 ms and retries.
 5. The console window procedure routes `0x333` through its close handling. It sends `0x91` to the
-   subclassed task-manager window, and that procedure disposes of the console.
-   [2026-10-01: conditionally. The `0x333` arm marks the console closing and releases focus, then
+   subclassed task-manager window, and that procedure disposes of the console - conditionally:
+   the `0x333` arm marks the console closing and releases focus, then
    calls the close handling only if a console word (`+0x108`) is non-zero or a console flag
    (`+0x6C` bit `0x04`) is set; the other branch was not read, so whether every session end
-   reaches step 6 is not established. `[OBS-RE]` `PMVIOP` obj1 +0x173F..+0x175C, read 2026-09-30.]
+   reaches step 6 is not established. `[OBS-RE]` `PMVIOP` obj1 +0x173F..+0x175C.
 6. The disposal frees the VIOPS's LVB, the NLS work buffer (if separate) and the VIOPS segment, i.e.
-   the ENVB and LVB.
-   [2026-10-01: in the arm where the console's session-type byte is 2 and its presentation-space
-   pointer is non-null; it nulls that pointer first. `[OBS-RE]` `PMVIOP` `DISPOSECONSOLE`.]
+   the ENVB and LVB, in the arm where the console's session-type byte is 2 and its
+   presentation-space pointer is non-null; it nulls that pointer first. `[OBS-RE]` `PMVIOP`
+   `DISPOSECONSOLE`.
 7. `BvsFree` skips its own ENVB/LVB frees when `bvs_flags` has `bvs_f_window` or `bvs_f_avio`
    (`0x300`). It frees the BVSCB and the selector-table record unconditionally.
 
@@ -1929,11 +1800,11 @@ match posts the session manager's hotkey event instead of delivering the key. Th
 **configured, not hardcoded**, via `KBD$` category-4 IOCtl **function `0x56` (`SetSMHotKey`)** -
 `{length-word, scan-word, hotkey-id}`; Ctrl-Esc and Alt-Esc are the two stock registrations.
 [OBS-RE `KBDBASE.SYS` decompile + byte-decoded jump table; DDK kbd source names the mechanism.]
-[2026-10-01: the table size and the IOCtl number are also `[DOC-IBM]`: `MaxHotKeyCt equ 16`
+The table size and the IOCtl number are also `[DOC-IBM]`: `MaxHotKeyCt equ 16`
 (`kbdddr.inc`), `HotKeyTable db MaxHotKeyCt * HKEntrySize dup (0)` (`kbddata.asm`), and
 `dd SetSMHotKey ; 56h = Set Session Manager HotKey.` in the category-4 dispatch table
 (`kbdioct.asm`), DDK `DBCS/SRC/DEV/KBD/KBDBASE/`. The 6-byte entry size and the stock
-registrations were not re-checked.]
+registrations were not re-checked against the DDK.
 
 Consumer side - two shapes, per shell class:
 - **PM shell**: PMMERGE registers the hotkeys itself (`SETKBDHOTKEY`, reached from
@@ -1941,12 +1812,11 @@ Consumer side - two shapes, per shell class:
   `WINPROCESSHOTKEY` (WM_CHAR + `KC_SCANCODE`+`KC_ALT`) -> `REQUESTSWITCH`/`REQUESTSWITCHWAIT` ->
   the `DOSSMSWITCH` chain above.
 - **Non-PM shell** (TSHELL-class): registers via the `KBD$` IOCtl directly and parks a thread on
-  **`DosSystemService` (SysServSM)** - the kernel queue (`SMHotKeyQ`~~/`SMDosSessionQ`~~) the driver's
-  hotkey event wakes - then calls `DOSSMSWITCH(0, target, 0, 0)` itself. [2026-10-12, Rule 1.7:
-  `SMDosSessionQ` is not a hotkey queue. It is service 4's (`SysServVDM`) queue, whose only producer
-  is a DOS program inside a VDM calling `DosStartSession`; the hotkey wait is subfunction 0 on
-  `SMHotKeyQ` `[OBS-RE]`. See `session-manager.md`, "Where the hotkey thread sleeps" and "A DOS-type
-  session start with no VDM".]
+  **`DosSystemService` (SysServSM)** - the kernel queue (`SMHotKeyQ`, subfunction 0) the driver's
+  hotkey event wakes - then calls `DOSSMSWITCH(0, target, 0, 0)` itself `[OBS-RE]`.
+  `SMDosSessionQ` is not a hotkey queue: it is service 4's (`SysServVDM`) queue, whose only producer
+  is a DOS program inside a VDM calling `DosStartSession`. See `session-manager.md`, "Where the
+  hotkey thread sleeps" and "A DOS-type session start with no VDM".
 
 **A shell that registers no hotkeys and runs no consumer thread gets no session switching at
 all** - the session-manager primitives are a library, not a service that runs itself. `CMD.EXE`
@@ -2030,45 +1900,36 @@ Two structural notes that follow from this:
 
 ```
 BIOS text mode 3
-  | OS2LDR: uFSD, loads OS2KRNL ~~+ implicit base drivers (RESOURCE, CLOCK0x,
-  |         SCREEN0x, KBDBASE xmachine-type) + MVDM VDD set~~   [section 1]
-  |         [2026-10-01: the lists are in OS2LDR; which component loads
-  |          them is not established, section 1.2 models A/B `[INF]`]
+  | OS2LDR: uFSD, loads OS2KRNL; holds the base-driver and VDD lists [section 1]
   | kernel init: (logo? dologo two-gate check -> mode 0x12 -> restore) [section 2]
   |         Alt-F1/boot keys: BIOS-level text UI              [section 2.2]
   |         base drivers INIT -> SCREEN$/KBD$/CLOCK$ exist [section 1.2/section 3]
-  |         ~~base DLLs incl. DOSCALL1 (BVS inside) + BVSCALLS forwarder [section 1.3]~~
-  |         [2026-10-01: DOSCALL1 (BVS inside) is loaded into the SYSINIT
-  |          process (pid 1) by the kernel's ring-3 init, before DEVICE=
-  |          INIT, not by kernel init (boot-sequence.md Stage 5a) `[OBS-RE]`]
-  | CONFIG.SYS: BASEDEV/DEVICE categories ~~(boot messages still BIOS text)~~
-  |         [2026-10-01: see the note below this block]
+  |         boot messages queued, not printed               [section 2]
+  | SYSINIT (pid 1, ring 3): DOSCALL1 (BVS inside) loaded,
+  |         before DEVICE= INIT                             [section 1.3]
+  |         first queued message flushed -> VioWrtTTY ->
+  |         BVS init, boot mode set, handler chain loads    [section 4.2/4.2a]
+  | CONFIG.SYS: BASEDEV/DEVICE categories (DEVICE= messages through VIO)
   |         SET VIDEO_DEVICES / VIO_* / DEVINFO=SCR recorded for later [section 4.3]
   | RUN=/CALL= (immediate ones); deferred ones wait on DosSMSysInit [section 6.5]
   | PROTSHELL= launches                                        [section 7.1]
   +--------------+----------------------------------------------
   | VIO shell    | PMSHELL
-  | ~~first VIO  | first WinCreateMsgQueue:
-  | call -> BVS   |   SM init + hotkeys -> InitializeSystem
-  | lazy init,   |   -> driver per OS2.INI -> GHI_CMD_SETMODE
-  | BVH chain    |   -> HARDWARE LEAVES TEXT MODE -> VHMapVRAM
-  | loads;~~ text|   -> desktop -> WM_PAINT                      [section 7.3]
-  | mode adopted,| full-screen session foreground:
-  | never left   |   GreDeath + BVH RestoreEnv -> text mode
-  | [2026-10-01: | back to PM: GreResurrection -> full re-SETMODE [section 6.2/6.3]
-  |  see below]  |
+  | BVS already  | first WinCreateMsgQueue:
+  | initialised; |   SM init + hotkeys -> InitializeSystem
+  | text mode    |   -> driver per OS2.INI -> GHI_CMD_SETMODE
+  | kept         |   -> HARDWARE LEAVES TEXT MODE -> VHMapVRAM
+  |              |   -> desktop -> WM_PAINT                      [section 7.3]
+  |              | full-screen session foreground:
+  |              |   GreDeath + BVH RestoreEnv -> text mode
+  |              | back to PM: GreResurrection -> full re-SETMODE [section 6.2/6.3]
 ```
 
-[2026-10-01: two lines of this timeline are refuted by section 4.2a. **"Boot messages still BIOS text"**:
-before DOSCALL1 is loaded boot messages are queued, not printed, and the first flush, in the SYSINIT
-process before any `DEVICE=` driver, writes through DOSCALL1's `VioWrtTTY` into BVS (`[OBS]`, section 4.2a's
-2026-10-01 note; the queue: `config-and-environment.md`, "How a boot-time message is rendered").
-**"VIO shell: first VIO call -> BVS lazy init, BVH chain loads"**: BVS's first initialisation
-happens in SYSINIT at that message, not in the shell. `BVSGLOBALINIT` running and the choice of
-the re-select arm are `[OBS]` there; that the arm then loads and polls the handlers is `[OBS-RE]`
-from the bytes, not captured (section 4.2a, section 4.3). [INF] A VIO shell's later calls then meet
-`BVSDINIT`'s one-time guards already set (section 4.2). A PM shell's `0x44` call still runs its own arm.
-Also see `boot-sequence.md` Stage 5a.]
+BVS's first initialisation happens in SYSINIT at the first flushed boot message, not in the shell.
+`BVSGLOBALINIT` running and the choice of the re-select arm are `[OBS]` there; that the arm then
+loads and polls the handlers is `[OBS-RE]` from the bytes, not captured (section 4.2a, section 4.3).
+[INF] A VIO shell's later calls then meet `BVSDINIT`'s one-time guards already set (section 4.2). A
+PM shell's `0x44` call still runs its own arm. Also see `boot-sequence.md` Stage 5a.
 
 ---
 
@@ -2121,12 +1982,10 @@ Also see `boot-sequence.md` Stage 5a.]
   reading state is an interpretation.
 - **[OBS]** Captures from a running system, no interpretation: the non-PM boot
   driver-absence checks and the PM-heap trap (VirtualBox, WSeB CP2; 2026-08-10),
-  and the cat-3 fn 0x75/0x76 `DosDevIOCtl` measurement in ~~section 4.2~~ [2026-10-01: section 3.1].
+  and the cat-3 fn 0x75/0x76 `DosDevIOCtl` measurement in section 3.1.
   2026-10-01 (section 4.2a, cited from section 0, section 2, section 4.2, section 8): two clean boots of WSeB 4.50 Rev 14.089, HStrict
   SMP debug kernel with the SMP `DOSCALL1.DLL`, one virtual CPU, under the kernel debugger with
-  hardware breakpoints on `BVSDINIT`, `VIOWRTTTY`, `DOSPUTMESSAGE` and `BVSMAIN`. *(Split out of
-  the [OBS-RE] entry above 2026-08-31, Rule 1.7: that entry folded live
-  behavioural observation under a tag that means reading a binary.)*
+  hardware breakpoints on `BVSDINIT`, `VIOWRTTTY`, `DOSPUTMESSAGE` and `BVSMAIN`.
 - **[OBS-RE], 2026-10-01 validation pass** (Warp 4.5 UNI `DOSCALL1.DLL`, matched `.sym`, object 4
   bytes): `BVSMAIN` +0x1837..+0x18C7, `BVSDINIT` +0x78C4..+0x7981, `AllVDH` +0x1BAD..+0x1C2F,
   `GetBVSCB` +0x13D7..+0x160F with its import fixups resolved, `BvsInit` +0x131E..+0x1341,
@@ -2144,11 +2003,10 @@ Also see `boot-sequence.md` Stage 5a.]
   `DosGetSeg` and `DosGetShrSeg` Remarks as reprinted on EDM2, and the osfree ordinal reference for
   the names of `DOSCALLS` ordinals 35, 36, 39, 40, 42, 121 and 126 (section 5.1).
 - **[OBS-USER]** Firsthand long-term observation of real OS/2 boots by the author, used in section 2.1 only (the corner signature's appearance, demand-driven logo
-  teardown, the 640x400 recollection, and the "no-logo text screen looks non-standard" report
-  that remains unexplained). Recorded as its own tag because it is neither IBM documentation
-  nor binary RE, and an earlier revision wrongly filed it under [OBS-RE].
-- **[INF]** marked inline: the 01/02 machine-type selection mechanism; which component loads
-  the implicit drivers (models A/B, section 1.2); the DosSMSysInit poster on a non-SM boot (open);
+  teardown, the 640x400 recollection, and the "no-logo text screen looks non-standard" report,
+  which the `DEVINFO=SCR` font replacement measured in section 2.1 can explain). Recorded as its
+  own tag because it is neither IBM documentation nor binary RE.
+- **[INF]** marked inline: the DosSMSysInit poster on a non-SM boot (open);
   that cursor/blink *phase* is CRTC-generated and has no OS/2-visible contract (section 4.6 - argued
   from the absence of any rate or phase field across the cursor and variable-info contract).
 
