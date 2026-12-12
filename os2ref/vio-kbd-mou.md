@@ -629,57 +629,23 @@ it is not one ladder:
 | SpecKey (04h/09h) - **and only these** | a fixed per-**scan-code** ladder in `SKCtlCheck` | scan 3 (`2`) -> 0x00; 7 (`6`) -> 0x1E; 12 (`-`) -> 0x1F; 15 (Tab) -> 0x00 with scan rewritten to 0x94; 26 (`[`) -> 0x1B; 27 (`]`) -> 0x1D; 43 (`\`) -> 0x1C; space unchanged; **anything else undefined** |
 | AccentKey - dead keys | accent composition, not a Ctrl plane | the sixth situation `PDD/01082.HTM` Note 4 enumerates; listed for completeness so the rows above are not read as IBM's whole taxonomy |
 
-> **CORRECTED 2026-08-31 (Rule 1.7), same day this section was written.** The
-> table above originally had only three rows, the third reading
-> *"everything else | a fixed per-**scan-code** ladder"*, with the undefined-key
-> rule below it applying to all of it. **That was wrong, and wrong in the
-> direction that deletes function:** it puts F-keys and the whole navigation
-> cluster into the ladder, where they are undefined, so a reader implementing
-> this section drops Ctrl+Left/Right/Home/End/PgUp/PgDn/Ins/Del and
-> Ctrl+F1...F12 - every one of which real OS/2 **delivers**. One did.
+> **The ladder is for SpecKey only.** `SKCtlCheck` is reached from **six** sites, every one of them a
+> SpecKey-family action handler and none of them conditional - `kbdxlat.asm:702` (SpecKey), `:749`
+> (SpecKeyC), `:795` (SpecKeyA), `:819` (SpecKeyCA), `:2136` (SpecKeyCS), `:2180` (SpecKeyAS) - and
+> **FuncKey and PadKey never reach it at all**. So Ctrl+F1...F12 and Ctrl+Left/Right/Home/End/PgUp/PgDn/
+> Ins/Del are delivered, not undefined; an implementation that sends every non-letter through the ladder
+> drops them.
 >
-> `SKCtlCheck` is reached from **six** sites, every one of them a SpecKey-family
-> action handler and none of them conditional - `kbdxlat.asm:702` (SpecKey),
-> `:749` (SpecKeyC), `:795` (SpecKeyA), `:819` (SpecKeyCA), `:2136` (SpecKeyCS),
-> `:2180` (SpecKeyAS) - and **FuncKey and PadKey never reach it at all.**
+> `SpecKeyCS` and `SpecKeyAS` are IBM's **country-keyboard / NLS** special keys - action types `14h` and
+> `15h`, *"Special key 1 for country keyboard processing"* and *"Special key 2 for country keyboard
+> processing"* (`PDD/01082.HTM:153,163`), labelled *"Special key for NLS support"* in the action table
+> itself (`kbdxlat.asm:500-501`). They are not DBCS-only: all six sites sit at conditional depth zero
+> when the `ifdef` nesting is walked, though an `ifdef DBCSKBD` block sits nearby and the two action-table
+> rows just above (`kbdxlat.asm:498-499`, `XShiftKey` / `XToggleKey`) say *"for DBCS use"*.
 >
-> **CORRECTED 2026-09-01 (Rule 1.7).** This read *"exactly four handlers ... plus
-> two DBCS sites at `:2136` and `:2180`"*. Both halves were wrong, in opposite
-> directions: the count is six, and those two sites are **not** DBCS-conditional
-> - all six sit at conditional depth zero, measured by walking the `ifdef`
-> nesting rather than by looking for a nearby `ifdef DBCSKBD`. `SpecKeyCS` and
-> `SpecKeyAS` are IBM's **country-keyboard / NLS** special keys - action types
-> `14h` and `15h`, *"Special key 1 for country keyboard processing"* and
-> *"Special key 2 for country keyboard processing"* (`PDD/01082.HTM:153,163`),
-> labelled *"Special key for NLS support"* in the action table itself
-> (`kbdxlat.asm:500-501`). The **conclusion is unaffected**, which is precisely
-> how the wrong count survived review: it was decoration on a sound argument,
-> and a number that is not load-bearing does not get re-counted.
->
-> **WHERE THE WRONG "DBCS" LABEL CAME FROM - the cause generalises, which is why
-> it is recorded.** The two action-table rows *immediately above* the ones being
-> described read `dw XShiftKey ; 12 Extended shift key (for DBCS use)` and
-> `dw XToggleKey ; 13 Extended toggle key (for DBCS use)` (`kbdxlat.asm:498-499`),
-> while the rows actually cited, `:500-501`, say *"Special key for NLS support"*.
-> The label was taken from the **adjacent** rows rather than the cited ones -
-> the same mistake in kind as classifying `:2136`/`:2180` as DBCS because an
-> `ifdef DBCSKBD` block sits somewhere nearby. Both are one error: **judging a
-> line by its neighbourhood instead of reading it.** Hence the rule that caught
-> the count - *walk the nesting, read the row you are citing* - and hence the
-> second correction, since the replacement label was itself produced by the very
-> habit the first correction was about.
->
-> *(A characterisation with no source is not made safe by being less wrong than
-> the one it replaces; in `os2-reference/` it inherits the corpus's authority
-> either way. Use IBM's words or cite the code.)*
->
-> The error came from misreading a citation's scope, which is the reusable
-> lesson: `PDD/01082.HTM` **Note 4 scopes the ladder itself** - it applies to a
-> key that is *"a nonalpha character, such as `[`, **but is not an action key,
-> such as Enter, Backspace, or an arrow key**"* - and Note 3 (nothing undefined
-> is buffered) is competent **only** for that undefined case. Both were used to
-> answer questions they do not address. A citation that is true is not thereby
-> competent for the question you are asking it.
+> `PDD/01082.HTM` **Note 4 scopes the ladder itself** - it applies to a key that is *"a nonalpha
+> character, such as `[`, **but is not an action key, such as Enter, Backspace, or an arrow key**"* - and
+> Note 3 (nothing undefined is buffered) applies only to that undefined case.
 
 [DOC-IBM: FuncKey `kbdxlat.asm:895-899` (`.If <CL gt 10> / Add CL,126 / .Else /
 Add CL,93`) and `:917` (`Mov [SI].Key.Scan,CL`), F11/F12 `Char1` = 11/12 at
@@ -788,11 +754,9 @@ reimplementation owes:
 - **It is not always sent.** The kernel *"first checks to see if either this
   counter is greater than zero"* (the `DosSetSignalExceptionFocus` count) *"or
   if the process has registered a 16-bit signal handler for that signal. If
-  either of these is true, the signal will be sent."* ~~A session in which
-  nothing has registered therefore **swallows Ctrl+C**, and that is correct
-  behaviour rather than a missing path.~~ **CORRECTED 2026-10-13: the quoted
-  rule holds for the INTR/BREAK signal, but a session with no focus holder does
-  not swallow the key.** The kernel's `PostSigFocus` finds no holder for the
+  either of these is true, the signal will be sent."* That rule is for the
+  INTR/BREAK signal; **a session with no focus holder does not swallow the
+  key.** The kernel's `PostSigFocus` finds no holder for the
   foreground group and runs `KSGKillProcess`, which posts the *kill* signal (3)
   to every process of that group when the group is 4 or higher and below
   `sgMax`; groups 0-3 and the windowed groups get nothing. See section 3.8, "Ctrl+C
@@ -883,15 +847,14 @@ whether an application will. [DOC-IBM: `kbdscan.asm:836-845`,
 
 **Bit 1 is set at ONE place, and the test is on the CHARACTER, not the key.**
 Every key class falls through to a single common exit, `EndActionCase`, which
-turns on `EXTENDEDCODE` when ~~the packet is not undefined~~ **the packet's key type
+turns on `EXTENDEDCODE` when **the packet's key type
 is 0** (an ordinary character packet) and the translated character is zero (or the
 key came in behind an E0 secondary prefix). Its own comment states the intent:
 *"This logic tests to see if the current keypacket is for an extended keystroke or
 not. If it is then bit 1 of the Status field in the keypacket is turned on."*
-~~A shift packet reaches that exit with a zero character too, so IBM sets the bit
-and then **clears it again** in the shift branch.~~ **CORRECTED 2026-10-13:** the
-test is `Test [SI].DDFlags,UndefKey / .If <z>`, and `UndefKey` is `3Fh`, the whole
-key-type mask, so `.If <z>` means "key type 0", not "not undefined". A shift packet
+The test is `Test [SI].DDFlags,UndefKey / .If <z>`, and `UndefKey` is `3Fh`, the whole
+key-type mask, so `.If <z>` means "key type 0", not "not undefined", though the name reads
+that way. A shift packet
 (type 7), an accent key (10h) or any other typed packet never gets the bit; the
 clear in the shift branch is a no-op for it. `[OBS-RE]` the shipped binary agrees:
 the KBDBASE.SYS decompile `KbdXlate_1008:0728` tests `(DDFlags & 0x3f) == 0` before
@@ -958,15 +921,11 @@ The shipped file measured above holds **247 tables over 59 layout IDs and 22 cod
 813, 850, 852, 855, 857, 859, 860, 861, 862, 863, 864, 865, 866, 869, 874, 915, 921, 922, 1004,
 1125, 1131).
 
-~~**Unestablished:** the meaning of the `+0x10` flags word. Observed values are 0...7 and
-0x100...0x10F - the 0x100 bit is set on roughly half the entries and the low nibble takes 0...7. What
-would settle it is the consumer's own test (see "Who reads the file" below), or `KEYB.EXE`.~~
+**The `+0x10` flags word.** Observed values are 0...7 and 0x100...0x10F - the 0x100 bit is set on
+roughly half the entries and the low nibble takes 0...7. Two bits are established; the rest are not.
 
-> **TWO OF THE BITS ARE ESTABLISHED, 2026-09-11. The paragraph above is kept (it was the
-> right question and it named the right instrument - the consumer's own test is exactly what
-> settled it), and the observed value range it records is unchanged.** `[OBS-RE]` the
-> matching routine in `DOSCALL1`'s 16-bit code, read from the shipped bytes against a
-> matched `.SYM`; `[DOC-IBM]` the confirmation.
+> `[OBS-RE]` the matching routine in `DOSCALL1`'s 16-bit code (the consumer, "Who reads the file"
+> below), read from the shipped bytes against a matched `.SYM`; `[DOC-IBM]` the confirmation.
 >
 > **bit 3 (`0x0008`) - THIS ENTRY IS THE DEFAULT SUB-COUNTRY FOR ITS TWO-LETTER
 > DESIGNATOR. bit 8 (`0x0100`) - A BARE DESIGNATOR MAY NOT SELECT THIS ENTRY.** The
@@ -993,7 +952,7 @@ would settle it is the consumer's own test (see "Who reads the file" below), or 
 > that swaps correctly but takes the *first* designator match in file order selects
 > `SUDV` - US Dvorak, which sits earlier than `SU103` - and again nothing faults.
 >
-> **A THIRD FIELD IS SETTLED BY THE SAME ROUTINE: the device section's 8-byte subtype is
+> **The same routine fixes a third field: the device section's 8-byte subtype is
 > padded with BLANKS, not NULs.** `cdib.inc` declares it `db 8 dup(?)` and states nothing.
 > But the first arm above tests bytes 2...7 for `0x2020`, and takes the bare-designator path
 > only when all six are blanks; a NUL-padded subtype would fall into the eight-byte compare
@@ -1135,73 +1094,48 @@ table at `CPCB[0]` in place, and `0x5C` populates the *optional* prepared entrie
 `CODEPAGE=` asked for. No boot-time issuer of `0x50` has been identified. Read section 3.6's mention of
 `KBD_SETTRANSTABLE (0x50)` accordingly - it is naming the table **format**, not the boot path.
 
-#### Who reads the file at boot - ~~UNESTABLISHED, with three candidates positively ruled out~~ **ANSWERED 2026-09-09**
+#### Who reads the file at boot - `DOSCALL1`'s `Init_CP`
 
-> **CORRECTED IN PLACE (Rule 1.7). The answer is `DOSCALL1`'s `Init_CP`, and the third
-> bullet below - *"Not `DOSCALL1`'s 16-bit code"* - was FALSE. It is kept, marked, because HOW it
-> was wrong is worth more than the answer.**
->
-> **The chain.** `KbdSetCp` -> `KBDSETCP` -> `ROUTER` -> `_KBDBASESUBSYS` -> `BKSMAIN` -> its
-> near-pointer dispatch table -> `SetCodepage` -> **`Init_CP`**, which takes the CDIB selector,
-> reads `CDIB_keyboard_ptr`, `DosOpen`s the path written in the `DEVINFO=KBD` statement, reads the
-> DWORD directory offset at file offset 0, walks the directory comparing each entry against the
-> (byte-swapped) subtype, and hands each matched table to `KBD$` **category 4 function `0x5C`**,
-> followed by `0x58` `SetInUseCP`. The 8-byte parameter packet it passes matches `kbdiocs.asm`'s
-> `SetCodePage` field for field. `[INF]` - read out of the shipped `DOSCALL1`, corroborated by
-> IBM's driver source; entry-point names are IBM's, the offsets behind them are build-keyed and
-> are not repeated here. Cross-check on the container: the directory bound and per-entry size the
-> code loops on are the same **247 x 18** this section decodes independently above
-> ("The container").
->
-> **WHY THE THIRD BULLET WAS WRONG, AND IT IS A METHOD LESSON, NOT A SLIP.** It was produced by
-> grepping a **decompilation** for `DosOpen` call sites. In a decompile an unresolved import fixup
-> renders as an anonymous indirect call, while a symbol merely *named* `DosOpen...` matches the
-> grep - so the search counted three symbols by **name** and missed **every actual call**. Read
-> from the module's **fixup table** instead, `DOSCALL1` has 22 `DosOpen` call sites, and `Init_CP`
-> is one of them. **When asking whether a module calls something, grep the fixup table, not the
-> decompile** - a tool that printed nothing useful had been rendered as "the binary does not say".
->
-> The first two bullets stand unchanged and are what make the answer land where it does.
+**The chain.** `KbdSetCp` -> `KBDSETCP` -> `ROUTER` -> `_KBDBASESUBSYS` -> `BKSMAIN` -> its
+near-pointer dispatch table -> `SetCodepage` -> **`Init_CP`**, which takes the CDIB selector,
+reads `CDIB_keyboard_ptr`, `DosOpen`s the path written in the `DEVINFO=KBD` statement, reads the
+DWORD directory offset at file offset 0, walks the directory comparing each entry against the
+(byte-swapped) subtype, and hands each matched table to `KBD$` **category 4 function `0x5C`**,
+followed by `0x58` `SetInUseCP`. The 8-byte parameter packet it passes matches `kbdiocs.asm`'s
+`SetCodePage` field for field. `[INF]` - read out of the shipped `DOSCALL1`, corroborated by
+IBM's driver source; entry-point names are IBM's, the offsets behind them are build-keyed and
+are not repeated here. Cross-check on the container: the directory bound and per-entry size the
+code loops on are the same **247 x 18** this section decodes independently above
+("The container"). The trigger is initialisation's `VioSetCp` / `KbdSetCp` with the primary code
+page, immediately after the CDIB is built and before any `DEVICE=` line is processed; on the way,
+`DOSCALL1` reads the CDIB's code-page section and keyboard device section and copies the 8-byte
+subtype into its own data before the call into `Init_CP`.
 
-This was the open end of `DEVINFO=KBD`. The three candidates as they were recorded:
+It is not the other two places one would look:
 
 * **Not the kernel's CONFIG.SYS processing.** `syicpDevInfo` does `DosOpen` and an immediate
   `DosClose`, records the path string, the subtype and the `ROM=` list into the CDIB, and never
   seeks or reads (`config-and-environment.md`, "Boot-time NLS initialisation"). `[OBS-RE]`
 * **Not the KBD$ driver.** Its `SetXlateTbl` and `SetCodePage` handlers receive a table and verify
   access to it; no keyboard IOCtl takes a filename. `[DOC-IBM]`
-* ~~**Not `DOSCALL1`'s 16-bit code.** The only `DosOpen` call sites in its whole 16-bit decompile
-  are the queue and VDD ones; its `KbdSetCp` is a one-line dispatch.~~ **FALSE - see the
-  correction block above.** Its `KbdSetCp` really is a one-line dispatch; that was never the
-  question, and following it is what leads to `Init_CP`.
 
-What *is* established about the trigger: initialisation calls `VioSetCp` and `KbdSetCp` with the
-primary code page immediately after the CDIB is built, before any `DEVICE=` line is processed; and
-`DOSCALL1` does read the CDIB's code-page section and the keyboard device section, copying the
-8-byte subtype into its own data, before making a call the decompile could not resolve. ~~That
-unresolved call is the most likely site.~~ **It was - the call is into `Init_CP`, and following it
-is what answered this (correction block above).** Recorded rather than struck, because the
-prediction and its confirmation are both the point: two unresolved calls were an invitation to
-resolve them, not to describe them.
+`DOSCALL1`'s `KbdSetCp` is a one-line dispatch, and its decompile shows no `DosOpen` near it: in a
+decompile an unresolved import fixup renders as an anonymous indirect call, so a grep for `DosOpen`
+finds symbols *named* that and misses the real calls. Its **fixup table** has 22 `DosOpen` call
+sites, `Init_CP`'s among them - ask the fixup table whether a module calls something.
 
-A caution recorded with the gap: `KEYB.EXE` performs the same job at run time and is a much smaller
-binary, but IBM's own prose separates boot-time *preparation* from `KEYB`'s *switching*, so the two
-may not share code - do not infer the boot-time reader from `KEYB.EXE`. **The caution held**:
-`KEYB.EXE` was deliberately never read, and the answer came out of the boot-time module instead.
+`KEYB.EXE` does the same job at run time, but IBM's prose separates boot-time *preparation* from
+`KEYB`'s *switching*, so the boot-time reader is not to be inferred from it (and was not).
 
-**What remains genuinely unread on this path**, so the gap is narrowed rather than declared shut:
-where `Init_CP` obtains the CDIB selector it starts from. It reads it out of a `DOSCALL1` data
-slot; whether that slot was filled by a `DosGetShrSeg` on `\SHAREMEM\DOS\CDIB` (as the screen
-half demonstrably does) or by some earlier initialisation step is **not established**. **-> Answered
-(recorded here 2026-10-13; read 2026-10-11): the base keyboard subsystem `BKSMAIN` fills it, on any
-keyboard call that finds it zero, with `DosGetShrSeg("\SHAREMEM\DOS\CDIB")` - the same route as
-the screen half.** `[OBS-RE]` `DOSCALL1.DLL` `BKSMAIN`, its `CDIB_Sel` cell. Nor is it
-established who calls `BVHVGA`'s `GETCODEPAGE` - no direct call to it exists in that module, so it
+**Where `Init_CP`'s CDIB selector comes from:** it reads it out of a `DOSCALL1` data slot, which the base
+keyboard subsystem `BKSMAIN` fills, on any keyboard call that finds it zero, with
+`DosGetShrSeg("\SHAREMEM\DOS\CDIB")` - the same route as the screen half. `[OBS-RE]` `DOSCALL1.DLL` `BKSMAIN`, its `CDIB_Sel` cell. Who calls
+`BVHVGA`'s `GETCODEPAGE` is not established: no direct call to it exists in that module, so it
 is reached indirectly or through the entry table. See `config-and-environment.md`, "The CDIB".
 
 ### 3.8 How the `Kbd*` calls behave, read from the shipped binaries [OBS-RE] + [DOC-IBM]
 
-*Added 2026-10-13.* Sources: the Warp 4.5 `DOSCALL1.DLL`, uniprocessor build, read against its
+Sources: the Warp 4.5 `DOSCALL1.DLL`, uniprocessor build, read against its
 matched symbol file (the SMP build compared where stated); IBM's shipped KBDBASE source in the
 DDK (`base/src/dev/kbd/kbdbase/`); the SMP kernels 14.104a (retail) and the AStrict debug kernel,
 each with its symbol file. **Read, not measured**, unless a line says otherwise. Routine names are
