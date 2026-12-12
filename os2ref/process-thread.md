@@ -415,8 +415,7 @@ A process that exhausts the pool sees `DosCreateThread` fail with `ERROR_MAX_THR
 
 *Attribution: quoted verbatim from the OS/2 online help for the CONFIG.SYS `THREADS` statement
 by the author, 2026-08-13 (the containing .INF is not in this tree - checked, zero in-tree
-hits for "4095 threads" before this entry). The "default is 64" figure was author-corrected
-from a truncated paste that read "6".*
+hits for "4095 threads" before this entry)..*
 
 ### `DosCreateThread` [DOC-IBM - bsedos.h]
 
@@ -526,15 +525,6 @@ thread (input `*ptid` = 1); either returns `ERROR_INVALID_THREADID`. Under `DCWW
 thread yet ended, `*ptid` is left unchanged. A common use is to reclaim an ended thread's
 resources (e.g. its stack).
 
-> **Provenance corrected 2026-08-31 (Rule 1.7).** 3 claims in this document
-> were tagged `[OBS-RE]` and are now `[OBS]`. **No claim changed** - only the
-> label for how it was established. `[OBS-RE]` means *read out of a binary or the
-> kernel debugger*, an interpretation; `[OBS]` means *a capture from a running
-> system*, no interpretation. Each of these was a probe run on real OS/2 whose
-> return codes were recorded, so `[OBS]` is the tag, and the re-verification is
-> "run the probe again" rather than "read the bytes again". The two had drifted
-> because `[OBS]` was in use throughout the corpus with **no definition at all**
-> until that date; see `README.md`, *Provenance*.
 
 **A terminated thread's TID stops being waitable if nothing was already blocked in
 `DosWaitThread` for it - `[OBS]`, measured 2026-08-18, real OS/2 (WSEB Warp, `a Warp Server for e-business system`),
@@ -778,8 +768,7 @@ APIRET APIENTRY DosExitList(ULONG ordercode, PFNEXITLIST pfn);
 ```
 
 Registers (or removes) a routine to run when the process terminates. Exit-list routines execute,
-in a defined order, ~~on the process's last surviving thread during `EXIT_PROCESS` shutdown~~
-on **thread 1**, after every other thread of the process has ended, however the process began to
+in a defined order, on **thread 1** - not merely on whichever thread survives - after every other thread of the process has ended, however the process began to
 end - `DosExit(EXIT_PROCESS)` from any thread, any `DosExit` from thread 1 (including thread 1's
 function returning), or a kill that nothing intercepts **[OBS-RE, SMP debug kernel, `_TKExit`,
 `_TKDieSoonPTDA`, `_TKTermThread`, 2026-09-26]**. Measured the same way from a 16-bit program on
@@ -1019,37 +1008,15 @@ offset *is* `sizeof(InfoSegLDT)`:
   unsigned long   LIS_pPIB;       /* Pointer to PIB */
   #endif
   ```
-> **RETAGGED `[OBS]`, THEN RESTORED TO `[OBS-RE]` - 2026-08-31 (Rule 1.7).**
-> A third correction pass moved the claim below from `[OBS-RE]` to `[OBS]`,
-> reasoning that "the value is a RETURN VALUE from a live call" and that a ring-3
-> probe reading memory is still a capture. The tag is restored, and the reason is
-> **not** that the value is unreachable from ring 3 - it is reachable, and saying
-> otherwise was the retag's mirror-image error.
->
-> **What makes this `[OBS-RE]` is the ATTRIBUTION, not the value.** The claim is
-> not "this cell holds `0x1BFF002C`" - a ring-3 read after initialisation returns
-> that in every process. The claim is that the value is *the out-parameter of the
-> first `DosAllocThreadLocalMemory` call `PMMERGE` makes during `WinInitTerm`*,
-> and nothing you can read at run time says so. That step comes from
-> disassembling the gate and resolving its import from the module's own fixup
-> record - an interpretation of the binary, re-verified by reading the bytes
-> again, which is what `[OBS-RE]` names (`README.md`, *Provenance*). A capture
-> gives you the number; only the binary tells you which call site produced it.
-> (Precisely: the fixup record yields an *ordinal*, `DOSCALLS.#454`. Putting the
-> name `DosAllocThreadLocalMemory` to that ordinal is a separate step resting on
-> published ordinal lists - a weaker source, and one this corpus never treats as
-> authority. The tag is unaffected: the interpretive step it turns on is that
-> this cell is the out-parameter of the call at that site, which is read from
-> the binary alone.)
->
-> **The site does not name its own instrument, and that is the general case.**
-> The tag is settled by what the load-bearing step requires, not by anything the
-> site says. A keyword sweep cannot decide that; only a semantic read of each
-> remaining `[OBS-RE]` claim can.
+> **Why this is `[OBS-RE]`, though the value is readable from ring 3.** A ring-3 read after
+> initialisation returns `0x1BFF002C` in every process, but the claim is that the value is *the
+> out-parameter of the first `DosAllocThreadLocalMemory` call `PMMERGE` makes during `WinInitTerm`*,
+> and nothing readable at run time says so: that comes from disassembling the gate and resolving its
+> import from the module's own fixup record, re-verified by reading the bytes again. (The fixup record
+> yields the ordinal `DOSCALLS.#454`; the name comes from published ordinal lists, a weaker source. The
+> tag turns on the call site, which is read from the binary alone.)
 
-  Corroborated `[OBS-RE]` (2026-08-02; the instrument is not recorded at the
-  site - the tag rests on the attribution being established by disassembly, see
-  the note above): on a live Warp Server for e-business kernel,
+  Corroborated `[OBS-RE]` (the tag rests on the attribution, see the note above): on a live Warp Server for e-business kernel,
   `PMMERGE`'s own first `DosAllocThreadLocalMemory(7, &p)` during `WinInitTerm` returns
   **`0x1BFF002C`** - i.e. slot 0 of a TLMA based at `0x2C`, not slot 2 of one based at `0x24`.
 
