@@ -333,7 +333,7 @@ and a codepoint no OS/2 text font has (U+4E2D, U+E000) to show what absence look
 it is accepted without complaint, and it behaves exactly like an unknown page - bytes drawn one at
 a time, on every one of the 28 faces measured. Use 1208 (or 1200 for UCS-2).
 
-**Image faces honour 1208 too** [OBS-RE]. This was previously recorded here as unestablished. On
+**Image faces honour 1208 too** [OBS-RE]. On
 the same system, 14 **image** (bitmap) faces - `System VIO`, `System Proportional`,
 `System Proportional Non-ISO`, `WarpSans` and `WarpSans Bold`, in several pel sizes - all treated a
 2- or 3-byte UTF-8 sequence as one character at 1208 and drew distinct glyphs for `e`-acute and the
