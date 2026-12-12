@@ -35,8 +35,7 @@ terminates. A handler may also initiate an *unwind* (via `DosUnwindException`), 
 re-dispatches to the handlers being removed with the `EH_UNWINDING` flag set so they can
 release resources before the stack is discarded. [DOC-IBM / DOC]
 
-> **CORRECTED 2026-09-25 - an earlier revision of this paragraph said "the kernel dispatches
-> to each handler in turn".** The kernel does not walk the chain. The walk happens **in ring 3,
+> **The kernel does not dispatch to each handler in turn.** It does not walk the chain. The walk happens **in ring 3,
 > in DOSCALL1**; the kernel only builds the records, and later resumes the thread or applies
 > the default action.
 
@@ -641,20 +640,14 @@ returns in `RESULTCODES` [DOC-IBM `cp2.txt` "RESULTCODES Field - codeTerminate":
 *"Trap operation for a 16-bit child process"*, `TC_EXCEPTION` (4) *"Exception operation for a
 32-bit child process"*] was measured [OBS: WSeB 4.50, 2026-09-29]:
 
-- **A 32-bit program** that ~~faulted~~ faulted in 32-bit code, or raised with no handler taking
+- **A 32-bit program** that faulted in 32-bit code, or raised with no handler taking
   it, reported `codeTerminate = TC_EXCEPTION` and `codeResult =` the low word of the exception
-  code (5 for `XCPT_ACCESS_VIOLATION`). **Corrected 2026-09-30:** "faulted" was too wide; a
-  32-bit program's fault in 16-bit code reports `TC_TRAP` and the trap number, measured below
-  [OBS].
+  code (5 for `XCPT_ACCESS_VIOLATION`). A 32-bit program's fault in 16-bit code reports `TC_TRAP`
+  and the trap number instead, measured below [OBS].
 - **A 16-bit program**'s divide error with no `DosSetVec` vector reported `TC_TRAP` and
   `codeResult =` the trap number (0).
 
-~~Not established: whether the 16-bit/32-bit choice is made by the program's type or by the
-bitness of the faulting `CS`. The fault that distinguishes them is a trap in 16-bit code of a
-32-bit program. Settle it by disassembling the `AX` (kind) setup that `_xcptFormatAndSendHardErr`
-makes before it reaches `DelayHardErrSub`, or by measuring that fault. Also not measured: the
-`codeResult` of a 16-bit program's general-protection fault. The trap number 0x0D is `[INF]`, by
-analogy with the divide error.~~ **Measured, and the program's type does not decide it**
+**Which one is reported is not decided by the program's type**
 [OBS: WSeB 4.50 Rev 14.089, retail SMP kernel, 2026-09-30]. Each program called
 `VioGetMode(0000:0000, 0)` with no handler registered, in a windowed and then a full-screen
 session, and its parent read `RESULTCODES` after a synchronous `DosExecPgm`:
@@ -665,7 +658,7 @@ session, and its parent read `RESULTCODES` after a synchronous `DosExecPgm`:
   `BVHVGA.DLL 0002:00001a43` in the full-screen one. A 32-bit program's fault in 32-bit code
   reports `TC_EXCEPTION`, above, so the kind follows the faulting code, not the program.
 - **A 16-bit program**, same call and same two fault sites, reported `TC_TRAP` and
-  `codeResult = 13`. The general-protection fault's trap number is now `[OBS]`, not `[INF]`.
+  `codeResult = 13`, the general-protection fault's trap number.
 
 The mechanism, the `AX` setup in `_xcptFormatAndSendHardErr`, was not read.
 
@@ -673,10 +666,8 @@ The mechanism, the `AX` setup in `_xcptFormatAndSendHardErr`, was not read.
 
 Asynchronous signals (Ctrl-C, Ctrl-Break, process termination) are delivered as
 `XCPT_SIGNAL` exceptions to the process that holds the *signal focus*. A process claims or
-releases the focus with `DosSetSignalExceptionFocus`. ~~A handler that has processed a
-signal exception must acknowledge it with `DosAcknowledgeSignalException` before another of
-the same class can be delivered.~~ **Corrected 2026-10-14:** a 32-bit handler that *returns*
-`XCPT_CONTINUE_EXECUTION` has already acknowledged; `DosAcknowledgeSignalException` is needed
+releases the focus with `DosSetSignalExceptionFocus`. A 32-bit handler that *returns*
+`XCPT_CONTINUE_EXECUTION` has already acknowledged the signal; `DosAcknowledgeSignalException` is needed
 only when the handler does not return (it leaves by `longjmp`). See "Holding, acknowledgement
 and re-delivery" below.
 
