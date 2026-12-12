@@ -9,15 +9,12 @@ are actually implemented on top of the native OS/2 primitives the rest of `os2re
 TCP/IP stack). Where the native docs describe *what OS/2 offers*, this doc describes *what
 kLIBC does with it* to make a `read(2)`/`fork(2)`/`signal(2)`-shaped program work.
 
-## Provenance - a new tag for this doc
+## Provenance
 
 This doc is verified against **running source code**, not IBM documentation or reverse
-engineering of a binary, so it introduces one additional tag on top of the corpus-wide
-scheme in `README.md` (that legend - `[DOC-IBM]`/`[OBS-RE]`/`[DOC]`/`[unverified]` - is
-unchanged and still applies where those kinds of claims appear here too):
-
-- **[SRC]** - read directly from the LIBC Next source tree, with the file and line/function
-  cited. Paths are given relative to the repository root, e.g. `src/emx/src/lib/sys/__read.c:74`.
+engineering of a binary, so most of its claims are `[SRC]`; the tags are keyed in `README.md`.
+Here `[SRC]` means read directly from the LIBC Next source tree, with the file and
+line/function cited. Paths are given relative to the repository root, e.g. `src/emx/src/lib/sys/__read.c:74`.
   The tree used for this pass is bitwiseworks' `libc` GitHub repository (see `sources.md`).
   Clone it anywhere; every path cited below is relative to that repository root, so they
   resolve in your checkout regardless of where it lives.

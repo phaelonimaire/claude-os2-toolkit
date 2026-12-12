@@ -287,8 +287,8 @@ exactly what a fresh reader catches.
 - **Out-of-scope findings are reported to the user, not fixed** - the rubric's
   "fixed instead of recorded" is an automatic F - and not ticketed yet either.
   Whether to ticket them (`os2-toolkit:track`), fix them, or `know absent` a dead
-  end the review closed is decided after the repaired work is re-reviewed and
-  lands.
+  end the review closed is decided after the repaired work has landed
+  (regraded, if the user asked for that).
 - **Record what the review established.** A durable OS/2 fact the reviewer had to
   source, or a search it proved empty, is worth more than the review: `know add`
   (with a `--verify` command that can fail on the contested half) and `know

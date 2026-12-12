@@ -102,9 +102,8 @@ Three rules the tool enforces, each paid for:
 
 Provenance tags are the key in `${CLAUDE_PLUGIN_ROOT}/os2ref/README.md`, the one list of
 them. Its `[unverified]` has no place here: a row without a citation is refused outright, so
-there is nothing for it to mark.
-the tool refuses combinations that contradict them, and no automated run may
-raise a tag on its own.
+there is nothing for it to mark. The tool refuses tag combinations that contradict
+the key, and no automated run may raise a tag on its own.
 
 ## How it relates to the rest of the kit
 
