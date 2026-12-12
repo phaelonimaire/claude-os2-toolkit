@@ -17,7 +17,7 @@ reverse-engineering the real binaries, **[DOC]** other published reference.
 | 6 | `DEVICE=` PDD loading | the `\DEV\` device namespace + per-device IOCtl categories |
 | 7 | `IFS=` filesystem install | the FS-attach / FS-control surface + the FSHelper contract an IFS runs against |
 | 8 | CONFIG.SYS processing | the process environment block + NLS (codepage / country) queries |
-| 9 | Session manager ~~init~~ [2026-10-01: not a stage before 10; see Stage 9] | the session / screen-group model and its control APIs |
+| 9 | Session manager (not a boot step; set up by the shell after 10 - see Stage 9) | the session / screen-group model and its control APIs |
 | 10 | `PROTSHELL=` launch | the protected-mode shell process |
 | 11 | Presentation Manager | the Win* / Gpi* API, the message queue, the GPI->GRE->driver draw path |
 | 12 | `RUNWORKPLACE=` | the shell reads an env var to launch the desktop program (default: the Workplace Shell) |
@@ -25,13 +25,13 @@ reverse-engineering the real binaries, **[DOC]** other published reference.
 Each stage gives the mechanism and the contract, with sources. Full per-structure detail lives in
 the subsystem references (`infoseg.md`, `kernel-services.md`, ...); this spine stays at contract level.
 
-> **The stage numbers are not an execution order (corrected 2026-10-01).** Read top to bottom, the
+> **The stage numbers are not an execution order.** Read top to bottom, the
 > table puts `DEVICE=` (6) and `IFS=` (7) before CONFIG.SYS processing (8), which includes NLS. The
 > kernel's own ring-3 initialisation does the reverse for the environment and NLS: `syiInitEnvironment`,
 > `syicpInit` and `syicpActivate` all run **before** `syiInstallDeviceDrivers`, the step that loads
 > `DEVICE=` and `IFS=` [OBS-RE: the call order in `syiProcess`, Stage 5a; `config-and-environment.md`,
 > "The order, as the kernel's own initialisation calls it"]. The numbering groups contracts; Stage 5a
-> gives the order. Stage 9 is not a boot step at all (see its own correction).
+> gives the order. Stage 9 is not a boot step at all (see Stage 9).
 
 ---
 
@@ -55,8 +55,7 @@ appears in the kernel, beside the BASEDEV extension-priority table.
 (IBM's names: `BASEDD_PS2` / `BASEDD_AT`, DDK `base/inc/doshlp.inc:201-202` [DOC-IBM]); the loader
 returns the `02` (PS/2) or `01` (AT) list, plus the VDD list, and the kernel loads and INITs each
 listed driver at ring 0 before any `BASEDEV=` line; a failure here stops the boot. Details:
-`driver-lifecycle.md` section 1.2. (Corrected 2026-10-21: this paragraph previously recorded both
-questions as not established.) What *is* observed is the outcome: `SCREEN$`/`KBD$`/`CLOCK$`/`RESMGR$`
+`driver-lifecycle.md` section 1.2. What is also observed is the outcome: `SCREEN$`/`KBD$`/`CLOCK$`/`RESMGR$`
 exist before any CONFIG.SYS driver category is processed. Full breakdown of the lists, how they
 load, and the boot-to-PM video ownership timeline -> `video-stack.md` section 1.
 
@@ -128,8 +127,8 @@ IOCtl function tables and the VPB/DPB layouts -> `dasd-volume.md`.
 
 ## Stage 5a - The SYSINIT process: ring-3 initialisation, pid 1
 
-*Added 2026-10-01. Earlier revisions of this file had no such stage, no DOSCALL1 load and no
-boot-time VIO; Stages 6-10 read as if the kernel performed them directly.*
+The kernel does not perform the driver and CONFIG.SYS stages (6-8) or the shell launch (10)
+directly: they run inside this process.
 
 [DOC-IBM] Installable drivers are initialised inside a **process**: a PDD's strategy routine, at
 INIT, *"will run under the thread of the System Initialization Process at Ring 3, with I/O
@@ -195,8 +194,12 @@ What this stage establishes:
   further `0x24` entry with no `VioWrtTTY` before it, consistent with that `VioSetCp` reaching BVS;
   its caller was not captured.
 - **The shell is SYSINIT's child.** [OBS-RE] `syiStartShell` runs after the stderr intercept has
-  ended, which re-duplicates handle 2 from handle 1 (CON). ~~[OBS] On the boots above, the next process,
-  pid 2, has parent pid 1 and runs in screen group 0.~~ [2026-10-01, corrected by a later capture `[OBS]` (kernel debugger, Warp Server for e-Business kernel 14.089 SMP, template CONFIG.SYS, PMSHELL and CMD.EXE as PROTSHELL, 2026-10-01): pid 2 is the JFS file-system check program (parent 1, screen group 0); the RUN= daemons follow with parent 0, screen group 0 and process type 4; the shell is pid 0x13 on both boots, parent 1, screen group 0, process type 0. The shell's pid depends on how many processes SYSINIT starts before it; what holds is that its parent is pid 1 and its screen group is 0.]
+  ended, which re-duplicates handle 2 from handle 1 (CON). `[OBS]` (kernel debugger, Warp Server for
+  e-Business kernel 14.089 SMP, template CONFIG.SYS, PMSHELL and CMD.EXE as PROTSHELL): pid 2 is the JFS
+  file-system check program (parent 1, screen group 0); the RUN= daemons follow with parent 0, screen
+  group 0 and process type 4; the shell is pid 0x13 on both boots, parent 1, screen group 0, process
+  type 0. The shell's pid depends on how many processes SYSINIT starts before it, so the next process
+  after SYSINIT is not the shell; what holds is that the shell's parent is pid 1 and its screen group is 0.
 
 ## Stage 6 - `DEVICE=` physical device drivers
 
@@ -240,7 +243,7 @@ it. The environment (`syiInitEnvironment`) and NLS (`syicpInit`, `syicpActivate`
   `PIB.pib_pchenv`, walked by `DosScanEnv`. `LIBPATH=` / `BEGINLIBPATH=` / `ENDLIBPATH=` set their
   value with **no `SET` prefix**; every other variable requires `SET NAME=value`. Directive names
   are case-insensitive; *values* are case-sensitive; and `DosScanEnv` matches a variable's name
-  case-sensitively (corrected - see `config-and-environment.md`).
+  case-sensitively (see `config-and-environment.md`).
 - **NLS** - `DosQueryCp` (codepage), `DosQueryCtryInfo` (the `COUNTRYINFO` structure - date / time /
   currency / decimal formats), `DosQueryDBCSEnv`. ([DOC-IBM] `DosScanEnv` proto IBM Toolkit 4.5
   `bsedos.h:2616`; `struct _COUNTRYINFO` with `fsDateFmt`/`szCurrency[5]`/`szDecimal[2]`/
@@ -249,14 +252,14 @@ it. The environment (`syiInitEnvironment`) and NLS (`syicpInit`, `syicpActivate`
 
 The env-block format and NLS structures -> `config-and-environment.md`.
 
-## Stage 9 - Session manager ~~initialization~~
+## Stage 9 - Session manager
 
-[2026-10-01: **not a boot stage, and not before Stage 10.** No step of SYSINIT's `syiProcess`
+**Not a boot stage, and not before Stage 10.** No step of SYSINIT's `syiProcess`
 initialises a session manager (Stage 5a). The session manager is set up by the shell **after**
 `PROTSHELL=` launches it: the shell registers through `DosSMInitialize`, which has no authorization
-gate (this file's own Stage 10 retraction), and `session-manager.md`, "The shell IS the session
-manager", gives the registration and serve sides [OBS-RE]. The contract listed below stands; only
-its position in the boot sequence was wrong.]
+gate (Stage 10), and `session-manager.md`, "The shell IS the session manager", gives the
+registration and serve sides [OBS-RE]. The contract below is the session manager's; it is numbered 9
+for grouping, not order.
 
 [DOC-IBM] The protected-mode session manager governs **sessions** (screen groups). Contract:
 - `DosStartSession` (with the `STARTDATA` structure: program, session type, foreground / background,
@@ -280,9 +283,12 @@ The session model and control APIs -> `session-manager.md`.
 `PMSHELL.EXE`, which brings up the Presentation Manager (Stage 11). `PIB.pib_ulpid` is its process
 id.
 
-**`PROTSHELL=` is ~~OS/2's PID-1 equivalent~~ the system's lifetime supervisor process, and this is a contract, not a convention.** [2026-10-01: pid 1 on OS/2 is the SYSINIT process (Stage 5a), and `PROTSHELL=` runs as SYSINIT's child: ~~pid 2~~ parent pid 1, screen group 0 on the measured SMP boots `[OBS]` (kernel-debugger LIS reads, 2026-10-01); its own pid was 0x13, after the file-system check program (pid 2) and the RUN= daemons ~~(Warp Server for e-Business 14.104a SMP kernel)~~ [the measured kernel was 14.089 SMP; 14.104a is the build whose bytes were read]. The "PID-1" analogy was to a Unix init; what it was meant to convey, that the shell never exits and supervises the system, stands as written below.] An earlier
-version of this paragraph said the process is "launched like any other"; that is wrong in emphasis
-and misleads about three things at once.
+**`PROTSHELL=` is the system's lifetime supervisor process, and this is a contract, not a convention.**
+It is not pid 1: pid 1 on OS/2 is the SYSINIT process (Stage 5a), and `PROTSHELL=` runs as SYSINIT's
+child - parent pid 1, screen group 0 - with its own pid 0x13 on the measured SMP boots, after the
+file-system check program (pid 2) and the RUN= daemons `[OBS]` (kernel-debugger LIS reads on the 14.089
+SMP kernel; the bytes read elsewhere in this section are 14.104a's). It is started like any other
+process, but it differs from one in three ways:
 
 - **It does not exit.** In normal operation the shell process runs for the life of the system.
   **Exiting it takes the system down: with `PROTSHELL=CMD.EXE`, typing `exit` at the prompt
@@ -294,20 +300,18 @@ and misleads about three things at once.
   Both default to `PMSHELL.EXE`, which *"is designed to distinguish between being started as the
   Shell process versus being started as the Workplace process."* (IBM Workplace Shell Programming
   Guide, "The Workplace process".)
-- **It is NOT privileged, and session-manager authority has nothing to do with it.** ~~The kernel
-  gives it privileged identity ... authority cannot be self-granted by calling more APIs.~~
-  **RETRACTED the same day it was written** (observed): *"you can set `PROTSHELL=CMD.EXE` and at
-  the command prompt run `pmshell` and it works fine. The session manager contract isn't because it
-  was or wasn't specified in `PROTSHELL=`, it's because it registered itself with the session
-  manager APIs."* Confirmed by disassembly: `DOSSMINITIALIZE` (obj3+0x9ef0) has **no authorization
-  gate at all** - prologue straight to `cmp word [es:di],0x10` on the caller's own block, then it
-  writes `ShellPID` from the caller's LIS. Any process may call it; ~~the last valid caller becomes
-  the base shell~~ **only the first registration takes effect** [2026-10-12, Rule 1.7: a second
-  `DOSSMINITIALIZE` finds the session manager already initialised, skips the `ShellPID` store and
-  returns 0, so it does not take over `[OBS-RE]`]. See `session-manager.md`, "The shell IS the
-  session manager", and "What registration runs" for what the first registration does.
+- **It is NOT privileged, and session-manager authority has nothing to do with it.** With
+  `PROTSHELL=CMD.EXE`, running `pmshell` at the command prompt works: a shell holds the session
+  manager role because it registered itself with the session manager APIs, not because `PROTSHELL=`
+  named it `[OBS-USER]`. `DOSSMINITIALIZE` (obj3+0x9ef0) has **no authorization gate at all** -
+  prologue straight to `cmp word [es:di],0x10` on the caller's own block, then it writes `ShellPID`
+  from the caller's LIS `[OBS-RE]`. Any process may call it, but **only the first registration takes
+  effect**: a second `DOSSMINITIALIZE` finds the session manager already initialised, skips the
+  `ShellPID` store and returns 0, so a later caller does not take over `[OBS-RE]`. See
+  `session-manager.md`, "The shell IS the session manager", and "What registration runs" for what
+  the first registration does.
 
-So the PID-1 analogy is right about **lifecycle** and wrong about **authority**: `PROTSHELL=` is the
+So `PROTSHELL=` is like a Unix init in **lifecycle** and unlike it in **authority**: it is the
 process the kernel starts and whose exit ends the system, and that is all. It gets no session
 privilege the shell it launches could not have taken for itself - and on a `PROTSHELL=CMD.EXE`
 system, running `pmshell` by hand is exactly a process taking it.
@@ -370,7 +374,7 @@ documented, if needed, in their own references.
   family (`bsedos.h:2685-2777`), `DosQueryAppType` + LIS process-type codes (`bsedos.h:2781`,
   `infoseg.h:254-258`); `QSV_FOREGROUND_FS_SESSION == 24` (`bsedos.h:2523`), `SIS_CurScrnGrp`/`SIS_FgndPID`
   offsets (`infoseg.h:69,76`); **and the PM message-queue wake ordinals 590 / 591 =
-  `Dos32PMPostEventSem` / `Dos32PMWaitEventSem`**, previously tagged [OBS-RE], now confirmed in IBM
+  `Dos32PMPostEventSem` / `Dos32PMWaitEventSem`**, confirmed in IBM
   `INC/bseord.inc:595-596` (only the call-gate *mechanism* remains [OBS-RE]).
 - **No discrepancies found** - every checked value agreed with its IBM source.
 - **Left unpinned (not re-derived):** the "~103 DevHlp routines" figure - the DevHlp count varies by
