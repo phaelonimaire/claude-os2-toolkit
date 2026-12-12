@@ -342,9 +342,10 @@ The signal numbers carried by `XCPT_SIGNAL` are `XCPT_SIGNAL_INTR` (1),
 
 `DosUnwindException` accepts `UNWIND_ALL` (value `0`) for `phandler` to unwind every
 handler [DOC-IBM `bsexcpt.h:63`]. Non-continuable exceptions are marked with
-`EH_NONCONTINUABLE`; the corresponding failure conditions surface as
-`XCPT_NONCONTINUABLE_EXCEPTION`, `XCPT_INVALID_DISPOSITION`, and `XCPT_INVALID_UNWIND_TARGET`.
-[DOC-IBM / DOC]
+`EH_NONCONTINUABLE`. IBM names `XCPT_NONCONTINUABLE_EXCEPTION`, `XCPT_INVALID_DISPOSITION` and
+`XCPT_INVALID_UNWIND_TARGET` for the failures of exception dispatch [DOC-IBM / DOC]; a handler
+continuing a noncontinuable exception does not raise the first (see "Continuing what cannot be
+continued" above) [OBS].
 
 ### What `DosUnwindException` resumes, and in which context
 

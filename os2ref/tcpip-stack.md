@@ -1301,8 +1301,9 @@ With SO_SNDBUF at least the size [OBS]:
   reassembly mbufs rise and the free clusters fall, and both recover within 90 s [OBS]. So a large send
   answering ENOBUFS says the buffer pool is low, not that the size is wrong;
 - **loopback delivery stops at 33256 bytes**: 33256 arrives, 33257 is lost (sendto still returns the size),
-  on lo and to lan0's own address alike [OBS]; 33264 = 22 x 1512 (lo's MTU less the IP header), so it fits a
-  22-fragment reassembly limit [INF, the reassembly code not read];
+  on lo and to lan0's own address alike [OBS]; 33256 + the 8-byte UDP header = 33264 = 22 x 1512, 1512
+  being lo's MTU of 1536 less the 20-byte IP header, rounded down to the 8-byte fragment unit - so it fits
+  a 22-fragment reassembly limit [INF, the reassembly code not read];
 - **the errors that come first** [OBS-RE: SOCKETSK.SYS sosend, object 3 at C4D4h-C556h; AFINETK.SYS UDP
   output]: a socket shut down for sending -> EPIPE (32); a pending socket error is returned **and left set**,
   so every later send gets it again; an unconnected socket sending with no address -> EDESTADDRREQ (39), at
