@@ -45,6 +45,7 @@ import sys
 
 # --- NE segment flag bits [DOC-IBM], NE executable-format specification ---
 NESDATA    = 0x0001
+NESITER    = 0x0008    # iterated segment: {u16 count, u16 len, len bytes} records (newexe.h NSITER)
 NESMOVE    = 0x0010
 NESPURE    = 0x0020
 NESPRELOAD = 0x0040
@@ -249,6 +250,24 @@ class NEImage:
         return out
 
 
+def expand_iterated(raw):
+    """Expand an iterated (NSITER) segment the way the loader does.
+
+    The file holds records {u16 count, u16 len, len bytes}, each meaning
+    "repeat these bytes count times".  The loader expands them before applying
+    relocations, whose offsets are therefore offsets into the EXPANDED image.
+    Copied raw, every byte after the first record sits 4 bytes (one record
+    header) further off per record, and relocations land in the wrong place.
+    Found on SETBOOT.EXE's DGROUP."""
+    out, p = bytearray(), 0
+    while p + 4 <= len(raw):
+        count, ln = struct.unpack_from('<HH', raw, p)
+        p += 4
+        out += raw[p:p + ln] * count
+        p += ln
+    return out
+
+
 def export(path, outdir):
     ne = NEImage(path)
     os.makedirs(outdir, exist_ok=True)
@@ -276,6 +295,8 @@ def export(path, outdir):
         base = n << 16
         if seg['file_off'] and seg['file_len']:
             data = bytearray(ne.buf[seg['file_off']:seg['file_off'] + seg['file_len']])
+            if seg['flags'] & NESITER:
+                data = expand_iterated(data)
         else:
             data = bytearray()
         if len(data) < seg['minalloc']:
