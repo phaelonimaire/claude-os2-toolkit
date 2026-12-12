@@ -51,8 +51,7 @@ kernel - not stated in IBM sources).
 > the process region is extended above 0x20000000 - *"a high private arena at the low end and a high
 > shared arena at the high end ... the high private arena grows up and the high shared arena grows
 > down"* - up to the CONFIG.SYS `VIRTUALADDRESSLIMIT`, raising the system region accordingly.
-> ~~"commonly 1024-3072 MB"~~ **corrected 2026-07-26 (Rule 1.7):** the SMP addendum gives the
-> **default 2048** MB (2 GB) - a later fixpack lowered the shipped default to 1024 MB - and a
+> The SMP addendum gives the **default 2048** MB (2 GB) - a later fixpack lowered the shipped default to 1024 MB - and a
 > **maximum 3072** MB (3 GB); values are rounded up to a 64 MB boundary, and *"no memory objects can
 > span the 512 MB line."* Objects above 512 MB start on a 4 KB boundary and are **not** tileable
 > (16-bit code cannot address them); objects below start on a 64 KB boundary and are tileable.
@@ -147,37 +146,14 @@ chapter]: `MEMMAN=NOPROTECT` subsumes the protected region into the based one
 and, under OS/2 2.x, moves **based and packed up by 64 MB**; `MEMMAN=NOPACK`
 disables packing. So the region *positions* are a CONFIG.SYS-dependent runtime
 layout, which is what "not a hard ABI" means and why the observation below finds
-the same shape at different addresses. That characterisation is no longer ours
-by inference.
+the same shape at different addresses. That characterisation is IBM's, not an
+inference.
 
 **One unresolved oddity, inherited not introduced**: as transcribed, packed
 (0x19000000) and based (0x1A000000) fall *inside* the stated global-shared range
 0x18000000-0x1C000000. Consistent with the MEMMAN note - a fixed table cannot
 describe a movable layout - but which reading Figure 10 intends is exactly what
 the unheld figure would settle.
-
-> **Provenance corrected 2026-08-31 (Rule 1.7), third pass.** The claim below
-> was tagged `[OBS-RE]` and is now `[OBS]`. **No claim changed.** It is the same
-> method as `executable-formats.md`'s placement observations - a ring-3 probe on
-> real OS/2 comparing live object addresses against the on-disk object table -
-> and `[OBS-RE]` names RE of a binary or the kernel debugger, neither of which
-> was used.
->
-> ~~The section heading above keeps `[OBS-RE]`, which is correct for the
-> version-specific region hints it introduces.~~ **THAT SENTENCE WAS FALSE, and
-> the heading is now `[DOC-IBM]` (Rule 1.7, same day).** The region figures are
-> not reverse-engineered at all: they are an IBM-published memory map, cited
-> above. The sentence adjudicated a tag by asserting it rather than by checking
-> the source, in a note whose whole subject was tag provenance. **And the first
-> attempt to fix it repeated the shape one level up** (Rule 1.7, same day): it
-> cited the handbook without checking the cited text is readable here, and
-> offered a second project doc as independent corroboration when that doc says
-> in its own heading that it is folded from the same archive file. Two copies of
-> one source are not two sources - and an
-> automated sweep flagged this heading on three consecutive passes, each of
-> which read that sentence and moved on. **A disposition recorded without a
-> source is what makes a candidate stop being examined**, which is worse than
-> leaving it undispositioned.
 
 **A second, independent observation - Warp 4.50 (Server for e-business).** `[OBS]`
 Sampling where the loader actually placed **relocated DLL objects** (comparing every loaded
