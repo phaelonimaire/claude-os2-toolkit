@@ -3135,7 +3135,7 @@ mov ds,ax`, `1C042028..2B`, ES = object 7), which dispatches through `call [cs:s
 | +0x3CA `KBD_SG` | WORD SGID | Caller's SG, **LIS +8 copied on every `BKSMAIN` call**; index for the per-SG object-7 custom-CP arrays | `BKSMAIN` #851 (`1C042079`), `SetCodepage`, `CustomCP_Exit`, `OUTSKIP` | refreshed per call | per-call LIS copy | [OBS-RE] |
 | +0x3CC `LastBaseSG` | WORD | `SIS_MaxScrnGrp - 1` from object 7 `LBaseSG`; **the windowed-session threshold** tested by every function (`HandleOpen`, `GetCharIn`, `SetCodepage`, `SetCustCP`, `GetFocus`, `HandleClose`, `FlushBuffer`, `Translate`, ...) | #851 | refreshed per call | copy of a system value | [OBS-RE] |
 | +0x3D0 `Proc_Hand` | WORD | `BKSMAIN`'s caller argument `[bp+0xe]` (the KBD handle of the call), stored on entry (`1C042035`); `ReadChar` reads it | #851 | per call | per call; **overwritten by any concurrent thread of the process** - two threads of one process in *different* screen groups (not serialised by the per-SG KBD semaphore) would overwrite it mid-call [INF] | [OBS-RE] (SMP) |
-| +0x3D2 `Win_Handle` / +0x3D4 `hConsole` | WORD x2 | For a windowed SG: `hConsole` from `VIOQUERYCONSOLE` (`1C042097..A0`) after `LoadWinthorn`; `Win_Handle` filled by the shield's `call far [es:0xc52]` with `push 0x981f / push 0x3d2` (`1C0420AC..B7`, and a second such push at `1C0420CE`, both in `BKSMAIN`); ~~both passed to every shield call~~ **corrected 2026-10-29 (Rule 1.7), from the bytes: every base routine passes `hConsole` and the CALLER'S hkbd; `Win_Handle` is obtained and passed by none** (unpublished notes) | #851 (`BKSMAIN`), all windowed arms (object 7 G9 vector) | lazily, first windowed KBD call in the process | per-process console handles; a child re-queries | [OBS-RE] |
+| +0x3D2 `Win_Handle` / +0x3D4 `hConsole` | WORD x2 | For a windowed SG: `hConsole` from `VIOQUERYCONSOLE` (`1C042097..A0`) after `LoadWinthorn`; `Win_Handle` filled by the shield's `call far [es:0xc52]` with `push 0x981f / push 0x3d2` (`1C0420AC..B7`, and a second such push at `1C0420CE`, both in `BKSMAIN`); they are not both passed to every shield call: **every base routine passes `hConsole` and the CALLER'S hkbd; `Win_Handle` is obtained and passed by none** (unpublished notes) | #851 (`BKSMAIN`), all windowed arms (object 7 G9 vector) | lazily, first windowed KBD call in the process | per-process console handles; a child re-queries | [OBS-RE] |
 | +0x3DA `Dev_Handle` | WORD handle | **This process's own `KBD$` handle**: opened by `BKSMAIN` on first use (`DOSOPEN` #70 of object 7's `KBD$` name +0xBF2, action object 7 +0xBFB, `1C042101..17`); **re-opened when `DOSDEVIOCTL` category 4 function 0x71 returns 6 or 0x16** (`1C04211E..5B`) - an inherited or stale handle is detected and replaced; used by every KBD$ IOCtl (`GetCharIn` function 0x74, `SetCodepage` 0x58, `HandleOpen` 0x5D, `OpenExit` 0x5E), and copied to object 7 `Shared_Handle` by `Init_CP` | #851 | 0 -> first non-windowed call | a per-process file handle; the function-0x71 probe is IBM's own recovery for a handle that is not open in this process | [OBS-RE] |
 | +0x3DE `Entry_Count` | BYTE | **Re-entry depth of `BKSMAIN`** in this process: `inc` before the dispatch, `dec` after (`1C042187/96`); the lazy `Dev_Handle` open and `ValidateInHand` run only at depth 0 (`1C0420F1`) | #851 | 0 | a per-process counter, **not a lock** - two threads increment it unsynchronised | [OBS-RE] (SMP) |
 | +0x3E0 `Transfer_Count` (+0x3E2 `StartPos`, +0x3E3 `CurrentPos`, +0x3E4 `TA_Type`, +0x3E5 `TA_Char`) | WORD + BYTE x4 | `GetCharIn`/`PeekAtIt` pass +0x3E0 as the IOCtl category 4 function **0x74** packet head; the turnaround type/char and edit positions are `InString`'s line-editing state | `GetCharIn` (KbdCharIn), `PeekAtIt`, `InString` and its helpers (`GETCH`, `ENDLIN`, `POPTAB`, `FIGTAB`, `PUTNEW`, `OUT_`, `SKIPREP`) | per call | per call | [OBS-RE] |
@@ -3588,8 +3588,8 @@ needs no cross-process lock `[OBS-RE]`.
 **Owning ordinal: #413 `STARTLAZYWRITER`** `[OBS-RE]`. `STARTFSDDAEMONS` and `SPAWNEDTHREAD` are not
 exports; export #413 (a call-gate entry to obj3 `0xF380`) is a 12-byte stub that loads DOSCALL1's data selector
 and near-calls `STARTFSDDAEMONS`. PM's `START16SYSTEMEXECUTABLES` -> `STARTHPFSLAZY` resolves #413 at run time and
-calls it. The APIs they call are #34/#145/#141/#142/#143/#11/#183/#5. *(Corrected 2026-11-06: this line read
-"Owning ordinal: none ... reached from DOSCALL1's own init path"; the entry table says otherwise.)*
+calls it. The APIs they call are #34/#145/#141/#142/#143/#11/#183/#5. The routine is not reached only from
+DOSCALL1's own init path: the entry table gives it an owning export.
 
 **What the fields are** `[DOC-IBM]` + `[OBS-RE]`. With the 16-bit `DosFSCtl` prototype (DDK COMBASE
 `bsedos16.h`: `pData, USHORT cbData, pcbData, pParms, USHORT cbParms, pcbParms, USHORT usFunCode, PSZ pszRoute,
@@ -3604,9 +3604,7 @@ FSD-name routed)`, after which the thread ends with `DosExit(EXIT_THREAD, rc)`. 
 thread of the process that called #413, living inside the FSD's `FS_FSCTL`.
 
 **Not established (object 11):** the starting ring of a `SPAWNEDTHREAD` thread (the routine ORs RPL bit 0
-into the loader's selector for its IOPL code object). *(Corrected 2026-11-06: this paragraph listed the 16-bit
-`DosFSCtl` frame, the name at +0x10 and the cursor's function code as not established; the 16-bit prototype in
-the DDK COMBASE `bsedos16.h` closes all three, above.)*
+into the loader's selector for its IOPL code object).
 
 ---
 
