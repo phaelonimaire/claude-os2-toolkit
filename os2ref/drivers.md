@@ -3,8 +3,7 @@
 The contracts a physical device driver (PDD) and an installable file system (FSD) present to the
 OS/2 kernel. `DEVICE=` PDDs and `IFS=` FSDs load in **one walk of CONFIG.SYS, interleaved in file
 order** - not as two stages [OBS-RE] (`syiInstallDeviceDrivers`; `driver-lifecycle.md` section 1.3);
-base drivers load earlier, at ring 0 (`driver-lifecycle.md` section 1.2). (Corrected 2026-10-21: this
-line previously placed PDDs at boot Stage 6 and FSDs at a separate Stage 7.)
+base drivers load earlier, at ring 0 (`driver-lifecycle.md` section 1.2).
 
 Provenance: **[DOC-IBM]** IBM DDK PDD reference book (Physical Device Driver Reference, HTML `REF/PDD`),
 IFS entry-point / FSHelper headers `fsd.h` / `fsh.h`, request-packet / device-header headers
@@ -68,9 +67,8 @@ requires the header to sit. This is a register ABI, not a stack-frame call.
 
 The `ES:BX` -> request-packet convention is stated verbatim in the IBM Physical Device Driver
 Reference, "Physical Device Driver Strategy Commands": *"The physical device driver strategy routine
-is called with ES:BX pointing to the request packet"* (`REF/PDD/00100`). [DOC-IBM]  (The "DS = the
-driver's data segment on entry" part is the standard PDD register convention but was not matched to a
-distinct IBM reference page during ratification. **Settled 2026-10-21** [OBS-RE]: the kernel's
+is called with ES:BX pointing to the request packet"* (`REF/PDD/00100`). [DOC-IBM]  (DS is the
+driver's data segment on entry - no distinct IBM reference page states it, but [OBS-RE] the kernel's
 `DevIOCall` loads `DS:SI` with the device header's far pointer immediately before the far call
 (14.104a `0003:088a`; unpublished notes),
 and the header is the first item of the first data segment (PDD/00017, 00019) [DOC-IBM]; see
@@ -164,14 +162,15 @@ and constants), and the shipped DDK sample driver + its README:
 snooper for the Media Vision Pro AudioSpectrum 16 card. [DOC-IBM]*
 
 **What a `.SNP` is.** A **snooper** is a real, distinct `BASEDEV=` load-order category (`.SNP` is
-first in the documented extension order `.SNP .BID .VSD .PDD .I13 .ADD .FLT .DMD`) - **not** a
-BIOS/INT13 shim. Per the DDK sample's own README: *"Snoopers are 16-bit ring 0 device drivers
+first in the kernel's extension order `.SNP .SYS .BID .VSD .TSD .ADD .I13 .FLT .DMD`, below) - **not**
+a BIOS/INT13 shim. Per the DDK sample's own README: *"Snoopers are 16-bit ring 0 device drivers
 (basedevs) that run only at driver init time."* A snooper's whole job is legacy-ISA hardware
 **auto-detection**, done once at boot, before the real driver for that hardware loads. In the
 Resource Manager's own driver-type taxonomy (`rmbase.h`) a snooper is `DRT_SERVICE` (7) /
 `DRS_SNOOPER` (1) - a distinct role from storage/char/block/network/video/audio driver types.
 
-> **CORRECTED 2026-08-27 (Rule 1.7) - the order above is wrong in three ways; kept marked because it was a period-source guess, not a typo.** Read byte-exact out of the kernel's own priority table, which `OrderBASEDEVs` walks: `DOSINITDATA` (object 8) offset `0x6cb`, flat `0x806cb`, in `os2krnld` SMP Astrict -
+> **The BASEDEV extension order, byte-exact** `[OBS-RE]`, out of the kernel's own priority table, which
+> `OrderBASEDEVs` walks: `DOSINITDATA` (object 8) offset `0x6cb`, flat `0x806cb`, in `os2krnld` SMP Astrict -
 >
 > ```
 > 2e 53 4e 50 2e 53 59 53 2e 42 49 44 2e 56 53 44 2e 54 53 44
@@ -179,7 +178,11 @@ Resource Manager's own driver-type taxonomy (`rmbase.h`) a snooper is `DRT_SERVI
 > ".SNP.SYS.BID.VSD.TSD.ADD.I13.FLT.DMD\0"
 > ```
 >
-> So: **`.SYS` was missing entirely**, **`.PDD` is really `.TSD`** (which is the LADDR Type-Specific Driver this doc already describes elsewhere), and **`.ADD` comes before `.I13`, not after**. Real order: **`.SNP` -> `.SYS` -> `.BID` -> `.VSD` -> `.TSD` -> `.ADD` -> `.I13` -> `.FLT` -> `.DMD`**. `[OBS-RE]` Prior art, and the source of the `OrderBASEDEVs` linkage this claim rests on: unpublished notes (2026-08-06), which published the same bytes and the same three corrections, and traced `DS` there as `mov ax,0x47` -> LDT index 8 -> `DOSINITDATA`, caller chain `InitBaseDDs` -> `OrderBASEDEVs`. The bytes below were re-read independently for this change; the *linkage* is that doc's.
+> **`.SNP` -> `.SYS` -> `.BID` -> `.VSD` -> `.TSD` -> `.ADD` -> `.I13` -> `.FLT` -> `.DMD`.** Lists found online
+> leave out `.SYS`, name a `.PDD` slot where the table has `.TSD` (the LADDR Type-Specific Driver this doc
+> describes elsewhere), and put `.I13` before `.ADD`. The `OrderBASEDEVs` linkage is from unpublished notes,
+> which traced `DS` there as `mov ax,0x47` -> LDT index 8 -> `DOSINITDATA`, caller chain `InitBaseDDs` ->
+> `OrderBASEDEVs`; the bytes were re-read independently.
 
 
 **The full account is `hardware-detection.md`** (2026-10-21): the tree `RESOURCE.SYS` builds, what
@@ -190,19 +193,9 @@ list; each snooper records `DETECTEDSTRUCT` nodes under the `CURRENT` detected r
 `RMCreateDetected`; drivers find them with `RMDevIDToHandleList`; and `RMINFO.DLL` saves them to
 `PREVIOUS.DAT` at ring 3 [OBS-RE; DOC-IBM for the structures, `rmbase.h`].
 
-> **CORRECTED 2026-10-21 (Rule 1.7).** This section's sequence and persistence paragraphs, from the
-> DDK sample README alone, said: the list file's name was unresolved between `SNOOP.LST` and
-> `SNOOPER.LST`; the Resource Manager runs the PCI enumerator and then the ISA PnP enumerator only
-> after all listed snoopers; and when `PREVIOUS.DAT` exists the saved values are reused instead of
-> re-running every probe, with `RMVIEW /dc` showing what a boot detected. Read out of the binaries
-> instead (`hardware-detection.md` section 2, section 4): the file is `SNOOP.LST`; `ISAPNP.SNP` loads **first**
-> (it isolates then and configures later through its resident interface), `PCIBUS.SNP` is the last
-> line of `SNOOP.LST`, and `PNP.SYS` (the ROM BIOS snooper) follows; whether saved detections
-> replace probing depends on the **snoop level** in the file's first word: only at level 0 are they
-> copied into the current tree and the listed snoopers skipped, and at level 0 `RMVIEW /DC` shows
-> those restored copies, not a fresh detection. The `DETECTEDSTRUCT` fields and the `SNOOPLEVEL`
-> enum that paragraph also described were right, and are now in `hardware-detection.md` section 1 and
-> section 4.1. [OBS-RE]
+Saved detections replace probing only at **snoop level 0** (the file's first word): then they are
+copied into the current tree and the listed snoopers are skipped, and `RMVIEW /DC` shows those restored
+copies, not a fresh detection [OBS-RE] (`hardware-detection.md` section 4).
 
 ### The other BASEDEV extensions: `.BID`/`.VSD`/`.TSD` are LADDR, a superseded pre-Warp storage
 driver model [DOC - online, cross-checked, no IBM DDK primary found]
@@ -242,20 +235,14 @@ confirms `.I13` genuinely is the INT13-BIOS disk-driver category.
 **The BASEDEV load order** places `.BID`/`.VSD`/`.TSD` between `.SYS` and `.ADD`:
 **`.SNP .SYS .BID .VSD .TSD .ADD .I13 .FLT .DMD`**.
 
-> **RESOLVED 2026-08-27 (Rule 1.7).** This read `.SYS .BID .VSD .TSD/.PDD .ADD .I13 .FLT .DMD`
-> and said *"two independent online sources agree on the extension set and relative order but
-> disagree on whether `.PDD`/`.TSD` sits in that slot and on `.I13`'s exact position relative to
-> `.ADD`; not resolved this pass, flagged rather than guessed."* **Both questions are now settled
-> byte-exact against the kernel's own priority table** - `.TSD` occupies the slot (`.PDD` never
-> appears at all), and `.I13` follows `.ADD` rather than preceding it. See the correction block
-> earlier in this file for the raw bytes and the `OrderBASEDEVs` citation. `[OBS-RE]`
+(The bytes and the `OrderBASEDEVs` citation are in the snooper section above.) `[OBS-RE]`
 By the Warp era essentially no shipping driver used `.BID`/`.VSD`/`.TSD` - the extension categories
 are recognized by the BASEDEV loader for backward compatibility, but real Warp-era hardware support
 ships as `.ADD`/`.DMD`/`.FLT`.
 
 ## Platform Specific Drivers (PSD) - SMP CPU/interrupt bring-up
 
-*Added 2026-08-02. Provenance is mixed-tier, strongest first: **[OBS-RE]** direct binary inspection
+*Provenance is mixed-tier, strongest first: **[OBS-RE]** direct binary inspection
 of eight real, shipped OS/2 SMP `.PSD` files (`ALR`, `CAVERUN`, `CRLLRY`, `OS2APIC`, `PROLIANT`,
 `TRICRD`, `V1_EBI2`, `WYSE` - the standard `\OS2\BOOT\` set on an OS/2 SMP install) - `strings`
 against each reveals its exported `PSD_*` function-table symbol names directly; **[DOC-IBM]** the
@@ -264,9 +251,8 @@ PSD's flags`, marked SMP-only, IBM developer connection archive); **[DOC]** komh
 smp (an OS/2 SMP DDK reference republished by a long-standing OS/2 developer, reads as a
 transcription of IBM's own SMP DDK chapter on PSDs, not independently confirmed as verbatim IBM
 text - treat as online-sourced, not an IBM primary, though every claim below is independently
-corroborated by the [OBS-RE]/[DOC-IBM] tiers). This corrects `config-and-environment.md`'s prior
-unsourced gloss of `PSD=` as "protected-mode swapper device" - wrong; the scan-order *position*
-(first, before `BASEDEV=`) was already right, only the acronym expansion was wrong.*
+corroborated by the [OBS-RE]/[DOC-IBM] tiers). `PSD=` is a Platform Specific Driver, not a
+"protected-mode swapper device"; it is scanned first, before `BASEDEV=`.*
 
 **What a PSD is.** A **Platform Specific Driver** is OS/2 SMP's hardware-abstraction layer for
 multiprocessor bring-up - "similar in concept to (but much simpler than) the Windows NT HAL"
