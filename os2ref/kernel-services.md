@@ -27,9 +27,8 @@ category - a superset that also documents name variants and services without an 
 
 - **Memory / selector** - `VirtToLin` (91), `PhysToVirt` (21), `VMAlloc` (87) / `VMFree` (88) /
   `VMLock` (85), `VMGlobalToProcess` (90) / `VMProcessToGlobal` (89) (the per-process aperture
-  primitive), `AllocGDTSelector` (45) *(this doc previously said "AllocateGDTSelector"; the DDK
-  canonical name is `DevHlp_AllocGDTSelector` / C `DevHelp_AllocGDTSelector` - `devhlp.inc:84`,
-  `dhcalls.h:88`)*, `LinToGDTSelector` (92), `PhysToGDTSelector` (46), `GetDescInfo` (93),
+  primitive), `AllocGDTSelector` (45) (`DevHlp_AllocGDTSelector` / C `DevHelp_AllocGDTSelector`, not
+  "AllocateGDTSelector" - `devhlp.inc:84`, `dhcalls.h:88`), `LinToGDTSelector` (92), `PhysToGDTSelector` (46), `GetDescInfo` (93),
   `VerifyAccess` (39).
 - **Synchronization** - `SemRequest` (6) / `SemClear` (7), `OpenEventSem` (103) / `PostEventSem`
   (105) / `ResetEventSem` (106), `PMPostEventSem` (112, code 0x70), `CreateSpinLock` (121, 0x79) /
@@ -82,7 +81,7 @@ code returned in `EAX`/`AX`.
 | Service | Purpose | Entry / notes |
 |---|---|---|
 | `SetIRQ` | Bind a hardware IRQ vector to the driver's interrupt handler | `AX`=handler offset (CS-relative), `BX`=IRQ level (0-Fh), `DH`=shared flag (0=not shared, 1=shared); `DS`=driver data segment. IRQ range-checked; `C` set if out of 0-Fh |
-| `UnSetIRQ` | Remove the current handler for an IRQ | `BX`=IRQ number; `C` set if caller is not an owner of the IRQ *(not previously listed in this doc)* |
+| `UnSetIRQ` | Remove the current handler for an IRQ | `BX`=IRQ number; `C` set if caller is not an owner of the IRQ |
 | `ABIOSCall` | Start an ABIOS function (Operating System Transfer Convention) | `AX`=LID, `SI`=request-block offset in data segment, `DH`=entry point; `DS`=driver data segment |
 | `Save_Message` | Display a message from a base PDD on the system console | `DS:SI`=message table |
 | `VideoPause` | On a DMA overrun, start/stop high-priority (video-transfer) threads so diskette DMA can terminate | `AL`=on/off flag |
