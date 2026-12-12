@@ -366,9 +366,9 @@ dialog box) should match the code page of the queue. In general, **code page 850
 for both an application and its resources**" - because 850 "contains most of the characters in other
 supported code pages."
 
-**The queue code page can change under you.** ~~"The `HK_CODEPAGECHANGE` hook"~~ CORRECTED: the hook
-constant is **`HK_CODEPAGECHANGED`** (12) [DOC-IBM `pmwin.h:4045`]; `HK_CODEPAGECHANGE` does not exist,
-so code written from the old spelling fails to compile. The slip is easy to make because IBM documents
+**The queue code page can change under you.** The hook constant is **`HK_CODEPAGECHANGED`** (12)
+[DOC-IBM `pmwin.h:4045`]; `HK_CODEPAGECHANGE` does not exist, so code that spells it that way fails to
+compile. The slip is easy to make because IBM documents
 the hook procedure as `CodePageChangedHook`, taking the queue handle, the previous code page and the
 new one [DOC-IBM - `pm1.txt` *CodePageChangedHook*; `pmwin.h:4046`]. It notifies that a message
 queue's code page has changed; "the new code page is set before this hook is called" [DOC-IBM -
@@ -477,11 +477,10 @@ drawing, each drew as the house glyph, which is `0x7F` in CP437; separately, a b
 converted to CP437 when a file was saved, was stored as `0x7F`.] *Tell:* rows of little houses where
 accented or foreign letters should be.
 
-~~"This is a genuine limit of an 8-bit display page, not a defect - CP850 has no Greek."~~ CORRECTED:
-it is a limit of *transcoding to the 8-bit GPI code page*, not of GPI. A logical font requested in
+This is a limit of *transcoding to the 8-bit GPI code page*, not of GPI or of an 8-bit display. A logical font requested in
 code page 1200 or 1208 with a Unicode outline face draws Greek, Cyrillic and Japanese directly, and
-in 1208 needs no source-byte map at all - see `gpi-fonts-and-metafiles.md` section 2.6. The wrong
-reading was natural: the transcoding path was the only one that had been tried.
+in 1208 needs no source-byte map at all - see `gpi-fonts-and-metafiles.md` section 2.6. It reads
+like a limit of the display because the transcoding path is the obvious one to try first.
 
 > **`GpiQueryCp` is a hint, not an answer.** It can report `0` ("the default") on a freshly created
 > presentation space, and can report a value `UniMapCpToUcsCp` will not map. Code that trusts it and
