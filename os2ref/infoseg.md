@@ -159,26 +159,6 @@ gated on `SDevAtt & DEV_CLOCK` (`0x0008` - `devhdr.inc` `SysDev`, `devhdr.h:72`)
 0013964B  rep movsd               ; 6 dwords = 24 bytes = 0x00..0x17
 ```
 
-> **`DevIOCall`'s address read `00030B4F` until 2026-09-19, one byte inside its
-> own instruction, and that is not a typo class** (Rule 1.7). The
-> instruction is at `00030B4E` and is six bytes,
-> `64 66 8B 3E FE 2E` = `mov edi,fs:[0x2efe]`. Disassembling at the cited
-> `...4F` consumes the five bytes after the `0x64` and yields
-> `66 8B 3E FE 2E` = `mov edi,[0x2efe]` - **a well-formed instruction, with the
-> same mnemonic, the same register and the same displacement, differing only in
-> that the `FS` override is gone.** So the wrong address does not fail; it hands
-> the next reader a segment-less read of a *kernel-DS* cell in a routine whose
-> whole point is that `FS` was just loaded with `0x17` two instructions earlier
-> (`00030B4C mov fs,ax`). Almost certainly produced by a byte search for
-> `66 8B 3E FE 2E` that matched inside the prefixed form - Rule 2.7's shape,
-> where the pattern is a proxy for the instruction.
->
-> **The rule this yields: round-trip every cited address through a
-> disassembler, from the containing symbol, before writing it.** Done for this
-> section on 2026-09-19: the other sixteen code addresses it cites
-> (`0012A3B2`...`0012A3D2`, `0013963B`/`40`/`46`/`4B`, and the `GetDOSVar` block
-> below) are all instruction boundaries; this was the only one that was not.
-
 Offset `+0x4` of a PDD's data segment is `SDevAtt` because IBM requires the
 device header at the start of it `[DOC-IBM]` (`PDD/00017.HTM`: *"the device
 header must be located at the beginning of the file"*, which is why the data
@@ -478,24 +458,18 @@ on a correct implementation.
 | 20 / 21 | live, `_VMQueryArenaAvailMem(0x2000000 / 0x4000000)` | - |
 | 22 `TIMER_INTERVAL` | `[_SISData+0x0E]` | **`SIS_ClkIntrvl`** |
 | 23 `MAX_COMP_LENGTH` | literal `0xFF` = 255 | - |
-| 24 / 25 foreground | live, `_FgndSGID` **and `_tkFgndPID`** - two separate words | **NEITHER - see the correction below** |
+| 24 / 25 foreground | live, `_FgndSGID` **and `_tkFgndPID`** - two separate words | **NEITHER - see below** |
 | 26 `NUMPROCESSORS` | a kernel global, refreshed | - |
 | 27 / 28 high arenas | live, `_VMQueryArenaAvailMem(0x2008000 / 0x4008000)` | - |
 | 29 `MAXPROCESSES` | **`__MaxProcesses`** | - |
 | 30 `VIRTUALADDRESSLIMIT` | `_VirtualAddressLimit >> 20` (i.e. **MB**) | - |
 | 31 `INT10ENABLED` | literal **1**, unconditional | - |
 
-> **CORRECTED 2026-09-19 (Rule 1.7) - ROW 24/25 WAS WRONG IN BOTH OF
-> ITS COLUMNS, AND THE SECOND ERROR IS THE EXPENSIVE ONE.**  The row read
-> *"live, `_FgndSGID` low / high word"* against *"`SIS_CurScrnGrp` /
-> `SIS_FgndPID`"*.
->
-> **They are two separate symbols, not two halves of one dword.**  `_FgndSGID`
-> and `_tkFgndPID` are adjacent 16-bit kernel data words, and
-> `_VR32QuerySysInfo` reads each with its own instruction and zero-extends it
-> into its own dword slot.  Read in the base build, where the symbol arithmetic
-> is checkable end to end (`_aulSysInfo` = `0x000ddf88`, so index *N* at
-> `+ (N-1)*4` puts 24 at `0xddfe4` and 25 at `0xddfe8`):
+> **QSV 24 and 25 are two separate kernel words, not two halves of one dword, and neither is a copy
+> of the GIS field.** `_FgndSGID` and `_tkFgndPID` are adjacent 16-bit kernel data words, and
+> `_VR32QuerySysInfo` reads each with its own instruction into its own dword slot. Read in the base
+> build, where the symbol arithmetic is checkable end to end (`_aulSysInfo` = `0x000ddf88`, so index *N*
+> at `+ (N-1)*4` puts 24 at `0xddfe4` and 25 at `0xddfe8`):
 >
 > ```
 > 00165E51  33C0          xor eax,eax        ; <- the zero-extend, ONCE, for BOTH
@@ -506,60 +480,39 @@ on a correct implementation.
 > 00165E68  A3E8DF0D00    mov [0xddfe8],eax  ; QSV 25
 > ```
 >
-> > **Printed whole 2026-09-19 (Rule 1.7), because the earlier two-line
-> > rendering omitted the instruction that makes its own claim true.** It showed
-> > only the `mov ax` / `mov ...,eax` pairs and said the reads *zero-extend*.
-> > `mov ax` does not zero the upper half of `EAX`; `xor eax,eax` at
-> > `00165E51` does, and it was not in the quotation. It also matters **where**
-> > it is: it executes **once, ahead of both loads**, so QSV 25's upper half is
-> > zero only because nothing between `00165E51` and `00165E68` disturbs it -
-> > a dependency the two-line form hid, and one that an implementer copying the
-> > excerpt would not reproduce. The `->` arrows also implied adjacency the
-> > bytes do not have: `00165E64` sits between the second load and its store.
+> The upper halves are zero because of the one `xor eax,eax` at `00165E51`, ahead of both loads:
+> `mov ax` does not clear them, and QSV 25's is zero only because nothing between `00165E51` and
+> `00165E68` disturbs `EAX`. `00165E64` sits between the second load and its store. A copy of the
+> `mov ax` / `mov ...,eax` pairs alone would not reproduce this.
 >
-> Confirmed independently in the debug build, where every address differs and
-> the arithmetic still lands: `_aulSysInfo` = `0x000ecfcc` -> 24 at `0xed028`,
-> 25 at `0xed02c`.  **The "low / high word" reading is an artefact of the two
-> symbols being two bytes apart** - `_FgndSGID` and `_tkFgndPID` are adjacent in
-> both builds (`0xd29e8`/`0xd29ea` base, `0xd44c4`/`0xd44c6` debug).
+> Confirmed independently in the debug build, where every address differs and the arithmetic still
+> lands: `_aulSysInfo` = `0x000ecfcc` -> 24 at `0xed028`, 25 at `0xed02c`. The two symbols are two bytes
+> apart in both builds (`0xd29e8`/`0xd29ea` base, `0xd44c4`/`0xd44c6` debug), which is what makes them
+> read as the low and high word of one dword.
 >
-> **AND THE "= GIS field" COLUMN IS REFUTED, WHICH IS WHY THIS SECTION'S OWN
-> TITLE OVERSTATES.**  `_VR32QuerySysInfo` (`00165DE0`-`0016604F` in the base
-> build, its whole body to the `int3` padding) makes **zero** `fs:` accesses, so
-> these two answers never touch an info segment.  They are not copies of `SIS_CurScrnGrp` / `SIS_FgndPID`, and for
-> index 24 they cannot be, because **the two values have disjoint writers**:
+> **Neither answer touches an info segment.** `_VR32QuerySysInfo` (`00165DE0`-`0016604F` in the base
+> build, its whole body to the `int3` padding) makes **zero** `fs:` accesses. The answers are not copies
+> of `SIS_CurScrnGrp` / `SIS_FgndPID`, and for index 24 they cannot be, because **the two values have
+> disjoint writers**:
 >
 > | value | written by | behind the `sgspid` latch? |
 > |---|---|---|
 > | `SIS_CurScrnGrp` (GIS `+0x18`) | `h_w_DosSGSwitch` and `h_w_DosSGSwitchMe` - the only *runtime* writers, plus the boot-time bulk copy in `h_SYIInitOS2_Part2` documented above | yes |
 > | `_FgndSGID` (QSV 24's source) | `_schSetScreenGroupFgnd` - **its only writer** | no |
 >
-> > **BOTH CELLS OF THAT COLUMN WERE RE-CITED 2026-09-19 (Rule 1.7), AND THE
-> > SECOND ONE HAD NO CITATION AT ALL.** It read *"`#101 DosSetFgnd` scope 3,
-> > **only**"*. The `[OBS-RE]` tag on this block covers a byte census, and a
-> > census finds *symbols*, not ordinals - so the ordinal half was carried from
-> > the brief that commissioned the work, and the notes it came from say that
-> > sentence described a different implementation's code, not IBM's, and was
-> > never checked against IBM's.
-> >
-> > **What IS measured, in both SMP builds, and is what the row now says.**
-> > Ghidra merges the two adjacent words into one 4-byte `_FgndSGID`, so the low
-> > half (`._0_2_`) is `_FgndSGID` and the high half (`._2_2_`) is `_tkFgndPID`.
-> > Four routines reference the pair in the base build and exactly one **writes
-> > the low half** - `_schSetScreenGroupFgnd` (`0013B4A0` base / `0013C8F8`
-> > debug), `_FgndSGID._0_2_ = (short)param_1`. `_schSetKbdLocus` writes only
-> > `._2_2_` and `SIS_FgndPID` (`DAT_0002029c` = `_SISData + 0x1c`), which is the
-> > coincidence of one writer this block relies on for index 25;
-> > `_schInitTCB` only compares; `_VR32QuerySysInfo` only reads.
-> >
-> > **The ordinal is left unestablished on purpose, and the next step is named.**
-> > A `CALL rel32` census over the 32-bit executable objects finds **one** caller
-> > in each build - `0013194C` base, `00132255` debug - and the nearest preceding
-> > map symbol to both is `_StartTHUNK_TEXT`, with the debug build's single
-> > absolute reference sitting in `_ThunkTable` (`000C19DC`). So it is the 32-bit
-> > body behind a 16-bit entry, reached through the kernel's thunk table, which
-> > is why no named caller exists and why a census cannot name the ordinal.
-> > Settling it means decoding that thunk-table entry, not another census.
+> The writers, in both SMP builds: Ghidra merges the two adjacent words into one 4-byte `_FgndSGID`, so
+> the low half (`._0_2_`) is `_FgndSGID` and the high half (`._2_2_`) is `_tkFgndPID`. Four routines
+> reference the pair in the base build and exactly one **writes the low half** - `_schSetScreenGroupFgnd`
+> (`0013B4A0` base / `0013C8F8` debug), `_FgndSGID._0_2_ = (short)param_1`. `_schSetKbdLocus` writes only
+> `._2_2_` and `SIS_FgndPID` (`DAT_0002029c` = `_SISData + 0x1c`); `_schInitTCB` only compares;
+> `_VR32QuerySysInfo` only reads.
+>
+> **Which ordinal reaches `_schSetScreenGroupFgnd` is not established.** A `CALL rel32` census over the
+> 32-bit executable objects finds **one** caller in each build - `0013194C` base, `00132255` debug - and
+> the nearest preceding map symbol to both is `_StartTHUNK_TEXT`, with the debug build's single absolute
+> reference sitting in `_ThunkTable` (`000C19DC`). So it is the 32-bit body behind a 16-bit entry, reached
+> through the kernel's thunk table, which is why no named caller exists and a census cannot name the
+> ordinal. Settling it means decoding that thunk-table entry.
 >
 > **So there is NO IBM invariant between `QSV 24` and `SIS_CurScrnGrp`.**  A
 > `#54`/`#55` switch moves the GIS field and leaves `QSV 24` alone; a `#101`
@@ -571,15 +524,10 @@ on a correct implementation.
 > `_tkFgndPID` and `SIS_FgndPID` in the same breath - but that is a coincidence
 > of one writer, not a maintained invariant.
 >
-> > **QUALIFIED 2026-09-20 (Rule 1.7) - and the correction is ABOVE, not here.**
-> > The coincidence does not merely fail to be an invariant; it **ends**, at a
-> > nameable moment. `f_ProcessTerminate` is a second writer of `SIS_FgndPID`
-> > (it zeroes it, in both copies) and is not a writer of `_tkFgndPID`, so from
-> > the death of a foreground process until the next `DosSetFgnd` scope-0 call
-> > the two disagree by construction. Read
-> > "`SIS_FgndPID` is zeroed on process termination; `_tkFgndPID` is not",
-> > above. Nothing else in this block changes: the disjoint-writer finding for
-> > index 24 and the `_aulSysInfo` arithmetic stand as written.
+> It also stops holding at a nameable moment: `f_ProcessTerminate` zeroes `SIS_FgndPID` (in both copies)
+> and does not write `_tkFgndPID`, so from the death of a foreground process until the next `DosSetFgnd`
+> scope-0 call the two disagree ("`SIS_FgndPID` is zeroed on process termination; `_tkFgndPID` is not",
+> above).
 >
 > `[OBS-RE]`, both SMP builds, 2026-09-19.  The table base is what makes this
 > checkable rather than a plausible reading of two adjacent stores, and it is
@@ -756,8 +704,8 @@ where `DosQSysInfo(0, buf, 0)` answers 111), the minimum buffer is 2 bytes, and
 a NULL buffer with a valid index **faults** as the 32-bit form does.
 
 **IBM's headers are consistent about this once each is read with the function
-it declares** - corrected 2026-08-26, having first been recorded here as two
-headers disagreeing. Every header that declares `DosQSysInfo` itself defines
+it declares**; they read as disagreeing only when an index list is taken without
+its function. Every header that declares `DosQSysInfo` itself defines
 `Q_MAX_PATH_LENGTH` as **0**: the `bsedos16.h`/`bsedos16.inc` pair in two
 independent DDK trees (one of them under the comment `/* definition for
 DOSQSYSINFO */`, and containing no `QSV_*` symbol at all), and the OS/2 1.x
@@ -805,8 +753,8 @@ initialiser - were read out of **all four** builds present in the corpus
 arithmetic applied to the rest. `[DOC-IBM]` prose for `TIMESLICE=` and
 `LOG.SYS`/`LOGDAEM.EXE` is the IBM *OS/2 Command Reference* under those two
 entries.
-Added 2026-09-19, for the two sections between the LIS/GIS summary and the GIS
-table, and for the QSV 24/25 correction: `os2krnld` **SMP Astrict** and
+For the two sections between the LIS/GIS summary and the GIS
+table, and for QSV 24/25: `os2krnld` **SMP Astrict** and
 `os2krnlb` **SMP Hstrict**, disassembled from the images with their own `.SYM`
 and cross-read against their own linker `.MAP` for every symbol address quoted
 (`_Sis2`, `_Lis2`, `_SISData`, `SMHotKeyQ`, `_FgndSGID`, `_tkFgndPID`,
@@ -821,14 +769,9 @@ DDK `base/h/devcmd.h:36-37` (`CMDOUTPUT 8`,
 `CMDOUTPUTV 9`) and DDK `HTML/REF/PDD/00017.HTM` (the device header at the
 start of the data segment).
 
-> **Those two command codes were cited to `devsym.inc` until 2026-09-19, and
-> they are not defined there** (Rule 1.7 - the values were always
-> right, only the authority was wrong). `devsym.inc:110-111` reads
-> `;CMDOUTPUT equ 8` / `;CMDOUTPUTV equ 9` - both **commented out**, IBM's
-> documentary copy of constants the file expects from elsewhere; its own line
-> 140 (`WriteBypassAdj equ CMDOutputBypass-CMDOUTPUT`) *uses* `CMDOUTPUT`
-> without defining it. `PktCmd` is genuinely `devsym.inc`'s, so the citation
-> was half right, which is why it read as sound.
+> `devsym.inc:110-111` carries `CMDOUTPUT` / `CMDOUTPUTV` only commented out (`;CMDOUTPUT equ 8`),
+> and its line 140 uses `CMDOUTPUT` without defining it, so it is not their source; `PktCmd` is
+> `devsym.inc`'s.
 
 `[OBS]` live values measured on a Warp-4.5-family machine (Server for
 e-business, CP2), 2026-08-26 - one machine, one session, three probes: a
@@ -958,8 +901,7 @@ from its id or vice versa.
 17, 18 and 19. Whatever it counts, it is not "the largest legal session id",
 and validating a session id against it would reject real ones.
 
-> **ANSWERED 2026-08-27 (Rule 1.7): it counts the FULL-SCREEN screen groups**, and the
-> conclusion above stands unchanged - it is still not an upper bound on session ids, and
+> **It counts the FULL-SCREEN screen groups**, and it is still not an upper bound on session ids, and
 > validating against it would still reject real ones. What it *is*: IBM's Base Video
 > Subsystem computes `bvsg_maxbase = SIS_MaxScrnGrp - 1` at init and then classifies each
 > session as full-screen or windowed by `SGID <= bvsg_maxbase` - that comparison picks
