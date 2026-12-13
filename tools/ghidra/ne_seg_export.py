@@ -45,6 +45,7 @@ import sys
 
 # --- NE segment flag bits [DOC-IBM], NE executable-format specification ---
 NESDATA    = 0x0001
+SEG_MAX    = 0x10000   # an NE segment's largest size
 NESITER    = 0x0008    # iterated segment: {u16 count, u16 len, len bytes} records (newexe.h NSITER)
 NESMOVE    = 0x0010
 NESPURE    = 0x0020
@@ -258,13 +259,27 @@ def expand_iterated(raw):
     relocations, whose offsets are therefore offsets into the EXPANDED image.
     Copied raw, every byte after the first record sits 4 bytes (one record
     header) further off per record, and relocations land in the wrong place.
-    Found on SETBOOT.EXE's DGROUP."""
+    Found on SETBOOT.EXE's DGROUP.
+
+    A segment holds at most 64 KiB, and the pipeline places segment N at
+    N << 16, so a larger expansion would overlap the next segment in Ghidra.
+    Damaged input is refused, not truncated: a record running past the data,
+    bytes left over after the last record, or an expansion beyond 64 KiB
+    (checked before building it - one record can claim 65535 x 65535 bytes)."""
     out, p = bytearray(), 0
     while p + 4 <= len(raw):
         count, ln = struct.unpack_from('<HH', raw, p)
         p += 4
+        if p + ln > len(raw):
+            raise ValueError("iterated segment: record at +%d claims %d bytes, %d remain"
+                             % (p - 4, ln, len(raw) - p))
+        if len(out) + count * ln > SEG_MAX:
+            raise ValueError("iterated segment expands past %d bytes (record at +%d: %d x %d)"
+                             % (SEG_MAX, p - 4, count, ln))
         out += raw[p:p + ln] * count
         p += ln
+    if p != len(raw):
+        raise ValueError("iterated segment: %d bytes after the last record" % (len(raw) - p))
     return out
 
 
