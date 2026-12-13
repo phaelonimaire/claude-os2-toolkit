@@ -1512,7 +1512,7 @@ program itself locked.
   reference, not in `bsedos.h`: **bit 0 Share** (0 = exclusive, the default; 1 = shared read-only
   access for every process), **bit 1 Atomic** (unlock and lock as one operation, valid only when the
   two ranges are equal; otherwise an error), bits 2-31 reserved [DOC-IBM `cp1.txt`,
-  "DosSetFileLocks Parameter - flags"]. *(Previously marked `[unverified]` here.)*
+  "DosSetFileLocks Parameter - flags"].
 
 `DosCancelLockRequest(hFile, pflLock)` cancels a pending (blocked) lock request for a range.
 Duplicating a handle duplicates access to its locked regions; closing a handle (or process exit)
@@ -2138,11 +2138,9 @@ the program shows "shutdown complete" and blocks for ever; the user switches off
   The section 12 measurements are two paired probes run on Warp Server for e-business (kernel
   Internal revision 14.089) on 2026-09-05, at both ABI widths on the same machine minutes
   apart. **Every value in both tables is a line of retained program output**, including the
-  ceiling and current-count block - an earlier draft of section 12.2 quoted those two findings from
-  a throwaway probe that no longer existed, which `README.md` makes a misuse of the `[OBS]`
-  tag rather than a thin citation: a firsthand result with nothing retained is `[OBS-USER]`,
-  and it names an observer. The sweep was folded into the paired probe and re-captured in
-  full rather than appended.
+  ceiling and current-count block; the sweep was folded into the paired probe and captured in
+  full. (`[OBS]` requires retained output: a firsthand result with nothing retained is
+  `[OBS-USER]`, and it names an observer - `README.md`.)
 - `bsedos.h` - all prototypes, constants, and `FILESTATUS*` /
   `FILEFINDBUF*` / `FILELOCK` / `FDATE` / `FTIME` / `FSINFO` layouts.
 - `bseerr.h` - error-code values.

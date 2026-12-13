@@ -415,7 +415,7 @@ A process that exhausts the pool sees `DosCreateThread` fail with `ERROR_MAX_THR
 
 *Attribution: quoted verbatim from the OS/2 online help for the CONFIG.SYS `THREADS` statement
 by the author, 2026-08-13 (the containing .INF is not in this tree - checked, zero in-tree
-hits for "4095 threads" before this entry)..*
+hits for "4095 threads" before this entry).*
 
 ### `DosCreateThread` [DOC-IBM - bsedos.h]
 
@@ -1016,7 +1016,9 @@ offset *is* `sizeof(InfoSegLDT)`:
 > yields the ordinal `DOSCALLS.#454`; the name comes from published ordinal lists, a weaker source. The
 > tag turns on the call site, which is read from the binary alone.)
 
-  Corroborated `[OBS-RE]` (the tag rests on the attribution, see the note above): on a live Warp Server for e-business kernel,
+  Corroborated `[OBS-RE]` (2026-08-02; the instrument is not recorded at the site - the tag rests
+  on the attribution being established by disassembly, see the note above): on a live Warp Server
+  for e-business kernel,
   `PMMERGE`'s own first `DosAllocThreadLocalMemory(7, &p)` during `WinInitTerm` returns
   **`0x1BFF002C`** - i.e. slot 0 of a TLMA based at `0x2C`, not slot 2 of one based at `0x24`.
 

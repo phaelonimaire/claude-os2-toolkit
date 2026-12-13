@@ -198,8 +198,8 @@ What this stage establishes:
   e-Business kernel 14.089 SMP, template CONFIG.SYS, PMSHELL and CMD.EXE as PROTSHELL): pid 2 is the JFS
   file-system check program (parent 1, screen group 0); the RUN= daemons follow with parent 0, screen
   group 0 and process type 4; the shell is pid 0x13 on both boots, parent 1, screen group 0, process
-  type 0. The shell's pid depends on how many processes SYSINIT starts before it, so the next process
-  after SYSINIT is not the shell; what holds is that the shell's parent is pid 1 and its screen group is 0.
+  type 0. The shell's pid depends on how many processes SYSINIT starts before it, so it need not be
+  the next process after SYSINIT; what holds is that the shell's parent is pid 1 and its screen group is 0.
 
 ## Stage 6 - `DEVICE=` physical device drivers
 
@@ -380,8 +380,8 @@ documented, if needed, in their own references.
 - **Left unpinned (not re-derived):** the "~103 DevHlp routines" figure - the DevHlp count varies by
   source (Toolkit 4.5 `devhlp.inc` lists 117 entries up to number 131; a subset DDK `DEVHLP.INC` lists
   53), so the approximate "~103" is retained and its precise enumeration is left to `kernel-services.md`.
-  The Stage 8 CONFIG.SYS category *scan order* remains [DOC] - period references disagree on the exact
-  order, so it stays deliberately hedged (see `config-and-environment.md`). [2026-10-01: for the
-  ring-3 phase it is no longer hedged: environment and NLS precede `DEVICE=`/`IFS=`, [OBS-RE] from
-  the kernel's `syiProcess` call order (Stage 5a). Not covered by this ratification: Stage 5a itself,
-  and the corrections to the overview and Stages 8-9, all added 2026-10-01.]
+  The Stage 8 CONFIG.SYS category *scan order* was left [DOC] by this ratification - period
+  references disagree on the exact order (see `config-and-environment.md`). For the ring-3 phase the
+  order is since established: environment and NLS precede `DEVICE=`/`IFS=`, [OBS-RE] from the
+  kernel's `syiProcess` call order (Stage 5a). Not covered by this ratification: Stage 5a itself,
+  and the overview and Stages 8-9 text added 2026-10-01.

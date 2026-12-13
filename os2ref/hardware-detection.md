@@ -99,7 +99,7 @@ carries the 6-byte tag `"Snoop\0"` where kernel list entries carry their own 6 b
   category; only the EISA and PCI arms read the byte, to skip their buffer checks when it is 0
   (unpublished notes). Shipped drivers use both: category 0 (`IBM1S506`, `CMD640X`, IBM's USB host
   drivers, `PCIBUS.SNP`) and 80h (the Adaptec, BusLogic, I2O and DPT drivers, Veit Kannegieser's
-  `PCIBUS.SNP`).
+  `PCIBUS.SNP`) (unpublished notes, section 15).
 - **The walk.** For each bus and device 0-31: read dword 0 (`FFFFFFFF` = absent), then the header
   type at `0Eh`. If bit 7 is set, functions 0-6 are scanned, otherwise only 0. **Function 7 of a
   multifunction device is never scanned** (the function count is returned as 7, not 8).

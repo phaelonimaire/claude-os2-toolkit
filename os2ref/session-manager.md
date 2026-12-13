@@ -1628,7 +1628,8 @@ both diverge.
 recorded in unpublished notes with the listing, and corroborated independently in two
 others.
 
-It is reached from `DOSCALL1.DLL` through **`DosSetFgnd` (`#101`) scope 3**, which `DOSSMGSWITCH`
+It is reached from `DOSCALL1.DLL` through **`DosSetFgnd` (`#101`) scope 3** (by behaviour; the
+kernel thunk-table entry between them is not decoded, `infoseg.md`), which `DOSSMGSWITCH`
 issues on the incoming screen group after the screen-group publish - see "The switch sequence, in
 order", below.
 
@@ -1863,7 +1864,7 @@ publishes nothing.**
 > **What `_FgndSGID` receives** `[OBS]` + `[OBS-RE]`. After `DosSelectSession` moved `SIS_CurScrnGrp`
 > to full-screen group 6 under a registered non-PM shell (Warp 4.50), `QSV_FOREGROUND_FS_SESSION` read
 > **6** - the plain id, not the packed `(type << 8) | sgid` = 0x106 that steps 4 and 8 suggest. A
-> full-screen session started in the foreground the same boot read **0x104**. The bytes give both:
+> full-screen session started in the foreground the same boot read **0x104** (session 4). The bytes give both:
 > `DOSSGSWITCHFOREGROUND` (`DOSCALL1.DLL` obj3+0x52c2) clears `DH` (`xor dh,dh`, obj3+0x52ca) and masks
 > `DX` (`and dx,0x3fff`, obj3+0x5387) and does not restore it before its `ret`, so step 8's scope-3 call
 > receives the plain screen-group id after a switch; the packed 0x104 after a start comes from
@@ -1941,8 +1942,8 @@ Read from the bytes of `DOSCALL1.DLL` (Warp 4.50) and `os2krnl` (SMP):
   `EXEC_TRACE`, `DosSystemService(0, {1, 3, sgid}, NULL)`, which thaws every process of the new screen
   group** (kernel `Sys_FreezeThaw` -> `_TKScanTasks` with `_tkSysFrzThwWrkr`); clears `StartRamSem`; then
   the four `DosSetFgnd` calls above. Before a shell-side exec it also offers the request to a
-  `\QUEUES\SESMGR\SECURITY` queue owner and waits for its answer, when that queue exists.
-  There is no answer to wait for `[OBS-RE]`:
+  `\QUEUES\SESMGR\SECURITY` queue owner and blocks until the owner releases it, when that queue
+  exists. The owner returns no answer `[OBS-RE]`:
   - **The request.** The shell gives the queue owner a 0x51C-byte segment holding the requester's pid
     and tid, a flag (1, or 0 for a DOS session), a RAM semaphore it has set, two zero dwords, the
     program name, and a second string. It writes this with the request word = its own LINFOSEG
@@ -2726,7 +2727,7 @@ conclusion (hit-testing, no per-session table) holds, for that driver-confirmed 
 
 *"Session creation writes only bookkeeping": [OBS-RE], from the SGCB constructor's own field writes.
 `DOSEXECPGM`'s own kernel-level body (as opposed to the request-block wrapper that maps `STARTDATA`
-onto it) was not disassembled.*
+onto it) was not disassembled, so the conclusion is by elimination, not fully closed.*
 
 *Switch-list/session-title section added 2026-08-15. [DOC-IBM] half: Toolkit 4.5 `H/pmshl.h`
 (structures, by line) and the PM Reference / CP Reference+Guide INF books (by topic name -

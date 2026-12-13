@@ -159,6 +159,16 @@ gated on `SDevAtt & DEV_CLOCK` (`0x0008` - `devhdr.inc` `SysDev`, `devhdr.h:72`)
 0013964B  rep movsd               ; 6 dwords = 24 bytes = 0x00..0x17
 ```
 
+`DevIOCall`'s instruction at `00030B4E` is six bytes, `64 66 8B 3E FE 2E` =
+`mov edi,fs:[0x2efe]`, with `FS` loaded with `0x17` two instructions earlier
+(`00030B4C mov fs,ax`). Disassembled one byte later, at `...4F`, the same bytes
+give a well-formed `mov edi,[0x2efe]` - same mnemonic, register and displacement,
+only the `FS` override gone - so an address found by a byte search lands there and
+does not fail. Every code address this section cites was round-tripped through a
+disassembler from its containing symbol on 2026-09-19 (`0012A3B2`...`0012A3D2`,
+`0013963B`/`40`/`46`/`4B`, the `GetDOSVar` block below, and this one): all are
+instruction boundaries.
+
 Offset `+0x4` of a PDD's data segment is `SDevAtt` because IBM requires the
 device header at the start of it `[DOC-IBM]` (`PDD/00017.HTM`: *"the device
 header must be located at the beginning of the file"*, which is why the data
@@ -507,7 +517,9 @@ on a correct implementation.
 > `._2_2_` and `SIS_FgndPID` (`DAT_0002029c` = `_SISData + 0x1c`); `_schInitTCB` only compares;
 > `_VR32QuerySysInfo` only reads.
 >
-> **Which ordinal reaches `_schSetScreenGroupFgnd` is not established.** A `CALL rel32` census over the
+> **The static path from an ordinal to `_schSetScreenGroupFgnd` is not decoded.** By behaviour it is
+> `DosSetFgnd` (`#101`) scope 3 (below; `session-manager.md`, "The switch sequence, in order"); the
+> code does not yet show it. A `CALL rel32` census over the
 > 32-bit executable objects finds **one** caller in each build - `0013194C` base, `00132255` debug - and
 > the nearest preceding map symbol to both is `_StartTHUNK_TEXT`, with the debug build's single absolute
 > reference sitting in `_ThunkTable` (`000C19DC`). So it is the 32-bit body behind a 16-bit entry, reached

@@ -7,7 +7,7 @@ Provenance: **[DOC-IBM]** the OS/2 Control Program reference and Toolkit `bsedos
 `bsedos.h:2616`, `DosQueryCp` `bsedos.h:2357`, `DosQueryCtryInfo` `bsedos.h:2339`, `COUNTRYINFO`
 `bsedos.h:2314-2330`, `DosQueryDBCSEnv` `bsedos.h:2344`); the environment-block format is documented
 OS/2 behaviour (CP reference `DosExecPgm` EnvPointer). CONFIG.SYS category order is period-documented
-only - see the residual-uncertainty note below.
+only - see the provenance note at the end.
 
 ## CONFIG.SYS is processed in multiple passes by category, not line-by-line [DOC]
 

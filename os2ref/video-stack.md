@@ -125,12 +125,12 @@ CONFIG.SYS lines on a stock Warp 4.5 install - but `SCREEN0x`, `CLOCK0x`, `KBDBA
 The base system DLL set - `DOSCALL1`, `MSG`, `NLS`, **`BVSCALLS`**, `BKSCALLS`, ... - is loaded
 before CONFIG.SYS's driver categories complete and long before any
 shell exists (the debug kernel prints each name in parentheses as it loads).
-[For `DOSCALL1` the loader is the SYSINIT process (pid 1), at ring 3: the kernel's
+For `DOSCALL1` the loader is the SYSINIT process (pid 1), at ring 3: the kernel's
 `syiGetLoadableEntries` issues an ordinary `DosLoadModule`/`DosGetProcAddr` for it before any
 `DEVICE=` driver, and the loader runs the library's per-process
 initialisation in SYSINIT. section 4.2a; `boot-sequence.md` Stage 5a. `[OBS-RE]`. When and by which
 importer `MSG`, `NLS`, `BVSCALLS` and `BKSCALLS` load was not re-read; the parenthesised-name
-observation cited here was not re-examined.] `BVSCALLS.DLL`
+observation cited here was not re-examined. `BVSCALLS.DLL`
 itself is a pure forwarder: the Base Video Subsystem's real code is inside `DOSCALL1.DLL` (section 4).
 [OBS-RE: debug-kernel boot output; forwarder audit of `BVSCALLS.DLL`'s export table.]
 
@@ -1564,8 +1564,9 @@ the `DosAllocSeg`/`DosGetSeg` model gives the recipient **its own selector** for
 **The `DosGetSeg` call on the *main* ENVB is not in the DDK's handler source; it is in
 `DOSCALL1`'s `GetBVSCB`**, on the selector published in `seltable` (the note under this heading).
 The DDK's `DOSGETSEG` uses are all `@IBM J-DBCS_A`/`@IBM J-EPOCH_A` - the DBCS second LVB and the
-EPOCH BVSCB. So `SEG_GETTABLE` on these two allocations is `[DOC-IBM]` and unconditional, and BVS
-gets them `[OBS-RE]`.
+EPOCH BVSCB. So `SEG_GETTABLE` on these two allocations is `[DOC-IBM]` and unconditional, and *that
+some process actually gets them* is `[INF]` from the flag. (The `DosGetSeg` that is observed,
+`GetBVSCB`'s, is on the screen group's own ENVB and LVB, which BVS allocates itself.)
 
 #### What `seltable` is FOR: discovery, with a per-PS lifetime - `[DOC-IBM]`
 

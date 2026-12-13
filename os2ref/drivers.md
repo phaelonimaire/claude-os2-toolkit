@@ -68,7 +68,8 @@ requires the header to sit. This is a register ABI, not a stack-frame call.
 The `ES:BX` -> request-packet convention is stated verbatim in the IBM Physical Device Driver
 Reference, "Physical Device Driver Strategy Commands": *"The physical device driver strategy routine
 is called with ES:BX pointing to the request packet"* (`REF/PDD/00100`). [DOC-IBM]  (DS is the
-driver's data segment on entry - no distinct IBM reference page states it, but [OBS-RE] the kernel's
+driver's data segment on entry - the standard PDD register convention, not matched to a distinct
+IBM reference page during ratification; [OBS-RE] the kernel's
 `DevIOCall` loads `DS:SI` with the device header's far pointer immediately before the far call
 (14.104a `0003:088a`; unpublished notes),
 and the header is the first item of the first data segment (PDD/00017, 00019) [DOC-IBM]; see
@@ -180,8 +181,8 @@ Resource Manager's own driver-type taxonomy (`rmbase.h`) a snooper is `DRT_SERVI
 >
 > **`.SNP` -> `.SYS` -> `.BID` -> `.VSD` -> `.TSD` -> `.ADD` -> `.I13` -> `.FLT` -> `.DMD`.** Lists found online
 > leave out `.SYS`, name a `.PDD` slot where the table has `.TSD` (the LADDR Type-Specific Driver this doc
-> describes elsewhere), and put `.I13` before `.ADD`. The `OrderBASEDEVs` linkage is from unpublished notes,
-> which traced `DS` there as `mov ax,0x47` -> LDT index 8 -> `DOSINITDATA`, caller chain `InitBaseDDs` ->
+> describes elsewhere), and put `.I13` before `.ADD`. The `OrderBASEDEVs` linkage is from unpublished notes
+> (2026-08-06), which published the same bytes and the same three corrections, and traced `DS` there as `mov ax,0x47` -> LDT index 8 -> `DOSINITDATA`, caller chain `InitBaseDDs` ->
 > `OrderBASEDEVs`; the bytes were re-read independently.
 
 
