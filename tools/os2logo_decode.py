@@ -15,7 +15,8 @@ Problem wiki, "OS/2 Boot Logo"):
          lx_decompress_page) decodes it unmodified.
 
   A decompressed plane is W*H/8 bytes: 38400 = 640x480 (Warp 4 / WSeB, full
-  screen — MEASURED on two WSeB-vintage files) or, per PMView's LGO
+  screen — measured on two WSeB-vintage files in the project where this
+  tool was first written; one distinct file was available when it entered this kit) or, per PMView's LGO
   documentation, 32000 = 640x400 on Warp 3, whose image is 80 scanlines short
   of the 640x480 boot mode because that band is reserved for copyright text.
   **No Warp 3 file has been decoded, so the 640x400 case is documentation, not
@@ -34,6 +35,11 @@ Problem wiki, "OS/2 Boot Logo"):
   truncate 80 rows of real image. Default is 640x480 (decoding a 640x400 image
   as 480 appends a black band; the converse destroys content); pass --warp3
   for 640x400.
+
+  What is NOT checked: damage inside a plane. The format carries no checksum,
+  and the decompressor zero-fills a short stream without saying how much it
+  produced, so a corrupted plane decodes to a damaged image with no error. A
+  plane that decodes to nothing at all is refused (exit 1, no image written).
 
 Usage: os2logo_decode.py [--warp3] OS2LOGO [out.ppm]
 """
@@ -76,13 +82,13 @@ def main():
     planes = [sym2map.LXImage._decompress(None, data[o:o+l], need)
               for o, l in pairs]
     # The decompressor zero-fills and stops silently on a truncated or
-    # overlong stream, so a short plane cannot be detected by length. Report
-    # the one thing that IS observable — an all-zero or suspiciously empty
-    # plane — rather than emitting a confident black image.
-    for i, p in enumerate(planes):
-        if not bytes(p).rstrip(b'\x00'):
-            print(f"warning: plane {i} decompressed to all zeros — corrupt "
-                  f"input, or not this format", file=sys.stderr)
+    # overlong stream, so a short plane cannot be detected by length. Refuse
+    # the one thing that IS observable - a plane that decoded to nothing -
+    # rather than writing a confident black image and reporting success.
+    empty = [i for i, p in enumerate(planes) if not bytes(p).rstrip(b'\x00')]
+    if empty:
+        sys.exit(f"{src}: plane(s) {empty} decompressed to all zeros - corrupt "
+                 "input, or not this format; no image written")
     if not warp3:
         tail = max(len(bytes(p)[32000:].rstrip(b'\x00')) for p in planes)
         if tail == 0:
